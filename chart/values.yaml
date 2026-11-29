@@ -1667,7 +1667,7 @@ mariadb:
   ## directory. Back the database up before a chart upgrade that changes the
   ## series; going back to the earlier series is not supported by MariaDB.
   ##
-  image: "mariadb:12.3.3-noble"
+  image: "mariadb:12.3.4-noble"
   ## MariaDB Authentication parameters
   ## @param mariadb.auth.rootPassword MariaDB root password
   ## @param mariadb.auth.database MariaDB database name
