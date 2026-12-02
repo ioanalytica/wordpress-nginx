@@ -27,6 +27,14 @@
     },
     {
       "customType": "regex",
+      "description": "Tool versions the image installs, an ARG *_VERSION under a '# renovate: datasource=... depName=...' line in docker/Dockerfile (WP-CLI). The hash pin that goes with it is .github/checksums.yaml's.",
+      "managerFilePatterns": ["/^docker/Dockerfile$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nARG \\w+_VERSION=(?<currentValue>\\S+)"
+      ]
+    },
+    {
+      "customType": "regex",
       "description": "The entries of the third-party images in the list Artifact Hub reads (artifacthub.io/images in chart/Chart.yaml), under the names the helm-values manager gives the same images in chart/values.yaml, so that one pull request moves both spots; the template test fails when they differ.",
       "managerFilePatterns": ["/^chart/Chart\\.yaml$/"],
       "matchStrings": [

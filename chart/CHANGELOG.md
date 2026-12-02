@@ -1,10 +1,15 @@
 # Changelog
 
-## 7.1.503
+## Unreleased
 
 * Image hardening: both images, WordPress and the search sidecar, are rebuilt on the current Alpine packages, among them OpenSSL 3.5.10-r0 (3.5.9-r1 before), which fixes CVE-2026-124709. NGINX stays 1.31.10, PHP stays 8.4.28. Upgrading is recommended.
 * **The search sidecar is wordpress-idx 1.3.12** (1.3.11 before), a dependency update of the sidecar (dotenv 18.0.10). The bundled plugin moves to 1.3.12 with it, without a change of its own; the environment variables the sidecar reads, its endpoints and the index file stay as they are.
 * **The bundled MariaDB is 12.3.4**, a maintenance release of the 12.3 long-term series with security fixes (12.3.3 before). An installation with `mariadb.enabled` gets a new database pod at the upgrade, on its existing data directory. An installation with an external database (`mariadb.enabled: false`) or with a `mariadb.image` of its own is not affected.
+* **The image is built with WP-CLI 2.12.0, pinned.** The build downloaded whatever WP-CLI was newest. WP-CLI 3.0, released on 2026-12-01, saves the WordPress download as a zip, which the image does not unpack, so an image built with it had no WordPress; 7.1.503 was built that way, its release stopped at the smoke test, and nothing of it was published. The image now installs the WP-CLI release it names and checks it against its sum, its build stops when the WordPress archive is missing, and a new test runs WP-CLI as the image and the chart use it.
+
+## 7.1.503
+
+Not published: the release stopped at the smoke test, see 7.1.504, which brings its changes.
 
 ## 7.1.502
 

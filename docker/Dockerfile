@@ -95,14 +95,24 @@ ENV NGINX_KEEPALIVE_TIMEOUT="120"
 
 ################################################################################
 # installs wp-cli
-ARG WPCLI_URL=https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar
+# A release of WP-CLI, checked against its sum: the image downloads WordPress
+# with it at build time, and the start and the chart's application hooks run
+# it (docker/tests/wp-cli-test.sh holds these calls). WP_CLI_SHA256 is filled
+# by the workflow pin-checksums.yml on Renovate's pull request.
+# renovate: datasource=github-releases depName=wp-cli/wp-cli
+ARG WP_CLI_VERSION=2.12.0
+ARG WP_CLI_SHA256=ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c
 ARG WPCLI_PATH=/usr/local/bin/wp-cli
 
 # hadolint ignore=DL3059
 RUN /root/setup-wp-cli.sh
 
+# The hook runner goes on after a hook fails, so a download whose archive is
+# missing or of another kind would only show when a container starts and
+# finds no WordPress to unpack. The build stops here instead.
 # hadolint ignore=DL3059
-RUN hook create-project
+RUN hook create-project \
+ && tar -tzf /home/www-data/wordpress.tgz wordpress/wp-settings.php >/dev/null
 RUN phpaddmod imagick memcache && apk update && apk upgrade --no-cache && rm -Rf /tmp/*
 
 ################################################################################
