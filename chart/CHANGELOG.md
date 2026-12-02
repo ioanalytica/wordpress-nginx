@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+* **The search sidecar is wordpress-idx 1.3.12** (1.3.11 before), a dependency update of the sidecar (dotenv 18.0.10). The bundled plugin moves to 1.3.12 with it, without a change of its own; the environment variables the sidecar reads, its endpoints and the index file stay as they are.
 * **The bundled MariaDB is 12.3.4**, a maintenance release of the 12.3 long-term series with security fixes (12.3.3 before). An installation with `mariadb.enabled` gets a new database pod at the upgrade, on its existing data directory. An installation with an external database (`mariadb.enabled: false`) or with a `mariadb.image` of its own is not affected.
 
 ## 7.1.502
