@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 7.1.504
 
 * Image hardening: both images, WordPress and the search sidecar, are rebuilt on the current Alpine packages, among them OpenSSL 3.5.10-r0 (3.5.9-r1 before), which fixes CVE-2026-124709. NGINX stays 1.31.10, PHP stays 8.4.28. Upgrading is recommended.
 * **The search sidecar is wordpress-idx 1.3.12** (1.3.11 before), a dependency update of the sidecar (dotenv 18.0.10). The bundled plugin moves to 1.3.12 with it, without a change of its own; the environment variables the sidecar reads, its endpoints and the index file stay as they are.
