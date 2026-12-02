@@ -161,6 +161,10 @@ jobs:
         run: |
           docker pull "$IMAGE"
           ./docker/tests/smoke-test.sh "$IMAGE"
+      - name: Run the WP-CLI test on the built image
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER }}/wordpress-nginx@${{ needs.wordpress.outputs.digest }}
+        run: ./docker/tests/wp-cli-test.sh "$IMAGE"
 
   chart:
     # Waits for the gate like the image jobs do, and for the images and their

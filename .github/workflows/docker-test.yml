@@ -63,6 +63,11 @@ jobs:
       - name: Run smoke test
         run: ./docker/tests/smoke-test.sh wordpress-nginx:smoke-test
 
+      # WP-CLI as the image and the chart's application hooks use it, with a
+      # MariaDB and plugins from wordpress.org.
+      - name: Run WP-CLI test
+        run: ./docker/tests/wp-cli-test.sh wordpress-nginx:smoke-test
+
   chart-template-test:
     runs-on: ubuntu-26.04
     timeout-minutes: 15

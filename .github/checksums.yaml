@@ -4,8 +4,8 @@
 # sums from the release, after checking its PGP signature where one is given.
 # It reads this table from the pull request's merge base, so a change here
 # applies to the pull requests opened after it is merged. A new signing key
-# is a decision: the run fails until it is here. Both tools are CI only, so
-# neither has a CHANGELOG line.
+# is a decision: the run fails until it is here. oras and hadolint are CI
+# only and have no CHANGELOG line; WP-CLI ships in the image and has one.
 
 # A release installs oras with the local action; the job oras of
 # docker-test.yml fails while the sum is wrong.
@@ -30,3 +30,18 @@
     - file: .github/actions/setup-hadolint/action.yml
       var: HADOLINT_SHA256
       asset: hadolint-linux-x86_64
+
+# WP-CLI ships in the image: docker/rootfs/root/setup-wp-cli.sh downloads the
+# release's phar and checks it against WP_CLI_SHA256. The release's own
+# .sha256 file names no file, so the sum is taken of the download itself.
+# The image build fails while the sum is wrong, and docker/tests/
+# wp-cli-test.sh runs the calls of the image and the chart on the new version.
+- name: WP-CLI
+  version: docker/Dockerfile#WP_CLI_VERSION
+  pins:
+    - file: docker/Dockerfile
+      var: WP_CLI_SHA256
+      url: https://github.com/wp-cli/wp-cli/releases/download/v{v}/wp-cli-{v}.phar
+  changelog:
+    file: chart/CHANGELOG.md
+    line: "* **WP-CLI {v} in the image** ({old} before), the WP-CLI the image downloads WordPress with and that the start and the chart's application hooks run."

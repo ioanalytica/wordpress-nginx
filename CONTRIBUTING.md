@@ -73,11 +73,20 @@ helm lint chart/
 ```sh
 docker build -t wordpress-nginx:test ./docker
 ./docker/tests/smoke-test.sh wordpress-nginx:test
+./docker/tests/wp-cli-test.sh wordpress-nginx:test
 ```
 
 The smoke test starts the image and probes it: the ports it listens on, the
 PHP execution allowlist, denied paths, the REST API hardening and the mail
 wrapper.
+
+The WP-CLI test runs WP-CLI as the image and the chart use it, against a
+MariaDB of the chart's version: the WordPress archive the build downloads,
+the installation at the first start and none at the next, and what the
+chart's application hooks do (plugins from wordpress.org and from a package
+file, an option from standard input, W3 Total Cache). It needs egress to
+wordpress.org. A new WP-CLI comes as a pull request that moves
+`WP_CLI_VERSION` in `docker/Dockerfile`; this test is what decides it.
 
 ### Workflows and release scripts
 
