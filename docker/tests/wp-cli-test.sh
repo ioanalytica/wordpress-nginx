@@ -86,6 +86,17 @@ if build="$(docker run --rm --entrypoint sh "$IMAGE" -c '
 else
     fail "the image carries the WordPress archive the start unpacks — $(tr '\n' ' ' <<<"$build")"
 fi
+# WP-CLI's cache belongs to the web user, who runs `wp`, and the image ships
+# it empty: the build's own download of WordPress is not kept a second time.
+if cache="$(docker run --rm --entrypoint sh "$IMAGE" -c '
+    set -e
+    [ "$(stat -c %U:%G /.wp-cli/cache)" = "www-data:www-data" ] || { echo "owner $(stat -c %U:%G /.wp-cli/cache)"; exit 1; }
+    [ -z "$(find /.wp-cli -type f)" ] || { echo "not empty: $(find /.wp-cli -type f | head -n 3)"; exit 1; }
+' 2>&1)"; then
+    ok "the image carries an empty WP-CLI cache of the web user"
+else
+    fail "the image carries an empty WP-CLI cache of the web user — $(tr '\n' ' ' <<<"$cache")"
+fi
 
 echo "=== Starting $MARIADB_IMAGE and $IMAGE"
 docker network create "$NET" >/dev/null
@@ -146,6 +157,7 @@ else ok "a restart does not run the installer again"; fi
 echo "=== The chart: a plugin from wordpress.org (00-preinstall-plugins.sh)"
 check_not "a missing plugin is not installed (wp plugin is-installed)" 'wp plugin is-installed two-factor'
 check     "it installs (wp plugin install <slug>)"                     'wp plugin install two-factor'
+check     "the download is in WP-CLI's cache, no warning about it"     'out="$(wp plugin install two-factor --force 2>&1)"; echo "$out"; ! echo "$out" | grep -qF "Failed to create directory" && ls /.wp-cli/cache/plugin/two-factor-*.zip'
 check     "it is installed then"                                       'wp plugin is-installed two-factor'
 check_not "and not active yet (wp plugin is-active)"                   'wp plugin is-active two-factor'
 check     "it activates (wp plugin activate)"                          'wp plugin activate two-factor'
@@ -196,6 +208,7 @@ check    "the caches flush (wp total-cache flush all)"             'wp total-cac
 
 echo "=== The build's cleanup: WP-CLI's cache"
 check    "the cache clears (wp-cli cli cache clear)" '/usr/local/bin/wp-cli --allow-root cli cache clear'
+check    "and for the web user (wp cli cache clear)" 'wp cli cache clear && [ -z "$(find /.wp-cli/cache -type f)" ]'
 
 echo
 if [ "$FAILURES" -gt 0 ]; then
