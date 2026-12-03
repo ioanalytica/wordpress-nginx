@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **WP-CLI 3.0.1 in the image** (2.12.0 before), the WP-CLI the image downloads WordPress with and that the start and the chart's application hooks run.
+
 ## 7.1.504
 
 * Image hardening: both images, WordPress and the search sidecar, are rebuilt on the current Alpine packages, among them OpenSSL 3.5.10-r0 (3.5.9-r1 before), which fixes CVE-2026-124709. NGINX stays 1.31.10, PHP stays 8.4.28. Upgrading is recommended.

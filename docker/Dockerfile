@@ -101,7 +101,7 @@ ENV NGINX_KEEPALIVE_TIMEOUT="120"
 # by the workflow pin-checksums.yml on Renovate's pull request.
 # renovate: datasource=github-releases depName=wp-cli/wp-cli
 ARG WP_CLI_VERSION=3.0.1
-ARG WP_CLI_SHA256=ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c
+ARG WP_CLI_SHA256=9fa301a5a49818abc77f5a0c70656978487cefc53150c1abc3ac2562d733a161
 ARG WPCLI_PATH=/usr/local/bin/wp-cli
 
 # hadolint ignore=DL3059
