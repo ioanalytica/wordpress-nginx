@@ -2,23 +2,73 @@
 
 set -e
 
+# What the rest of the image reads: a gzipped tar with WordPress under
+# wordpress/. The start unpacks it into the document root (post-boot hook).
 WP_SRC_DIR=/home/www-data
+WP_ARCHIVE="${WP_SRC_DIR}/wordpress.tgz"
 
-if [ ! -f ${WP_SRC_DIR}/wordpress.tgz ]; then
+fail() {
+    echo "00-install-wordpress: $1" >&2
+    exit 1
+}
+
+if [ ! -f "$WP_ARCHIVE" ]; then
 
     debug-echo -i "Downloading and verifying Wordpress …"
     web-chown fix "$WP_CLI_DIR" "$WP_CLI_CACHE_DIR" "$WP_CLI_PACKAGES_DIR"
 
+    # WP-CLI names the archive itself, and both the name and the format
+    # depend on its version: 2.x leaves wp_<version>_<locale>.tar.gz, 3.x
+    # leaves wordpress-<version>-<locale>.zip. It goes into a directory of
+    # its own, so that the one file found there afterwards is the download,
+    # whatever it is called.
+    WP_DL_DIR="$(mktemp -d "${WP_SRC_DIR}/.download.XXXXXX")"
+    trap 'rm -rf "$WP_DL_DIR"' EXIT
+    chown www-data:www-data "$WP_DL_DIR"
+
     wp core download \
-        --path=${WP_SRC_DIR} \
+        --path="$WP_DL_DIR" \
         --version="${WP_VERSION:-latest}" \
         --locale="${WORDPRESS_LOCALE:-en_US}" \
         --user=www-data \
         --no-extract \
         --force
 
-    mv ${WP_SRC_DIR}/wp_*.tar.gz ${WP_SRC_DIR}/wordpress.tgz
-    chown -R www-data:www-data ${WP_SRC_DIR}/wordpress.tgz
+    count="$(find "$WP_DL_DIR" -mindepth 1 -maxdepth 1 | wc -l)"
+    [ "$count" -eq 1 ] \
+        || fail "expected one downloaded archive in $WP_DL_DIR, found $count: $(ls -A "$WP_DL_DIR" | tr '\n' ' ')"
+    download="$(find "$WP_DL_DIR" -mindepth 1 -maxdepth 1 -type f)"
+    [ -n "$download" ] || fail "the download in $WP_DL_DIR is not a file"
 
-    debug-echo -s "Wordpress sucessfully fetched to ${WP_SRC_DIR}/wordpress.tgz."
+    case "$download" in
+        *.tar.gz|*.tgz)
+            mv "$download" "${WP_DL_DIR}/wordpress.tgz"
+            ;;
+        *.zip)
+            # Repacked as the tar the start expects: the same layout, and
+            # the owner and modes of wordpress.org's own tar (root, 0755
+            # and 0644). The home directory hands its group and its setgid
+            # bit down to what is unpacked in it, so both are taken back.
+            mkdir "${WP_DL_DIR}/unpacked"
+            unzip -q "$download" -d "${WP_DL_DIR}/unpacked"
+            [ -d "${WP_DL_DIR}/unpacked/wordpress" ] \
+                || fail "$(basename "$download") has no top-level wordpress/ directory"
+            chown -R 0:0 "${WP_DL_DIR}/unpacked"
+            find "${WP_DL_DIR}/unpacked" -type d -exec chmod u=rwx,g=rx,g-s,o=rx {} +
+            find "${WP_DL_DIR}/unpacked" -type f -exec chmod 0644 {} +
+            tar -C "${WP_DL_DIR}/unpacked" -czf "${WP_DL_DIR}/wordpress.tgz" wordpress
+            ;;
+        *)
+            fail "do not know the archive format of $(basename "$download")"
+            ;;
+    esac
+
+    tar -tzf "${WP_DL_DIR}/wordpress.tgz" wordpress/wp-settings.php >/dev/null \
+        || fail "$(basename "$download") does not hold wordpress/wp-settings.php"
+
+    chown www-data:www-data "${WP_DL_DIR}/wordpress.tgz"
+    chmod 0644 "${WP_DL_DIR}/wordpress.tgz"
+    mv "${WP_DL_DIR}/wordpress.tgz" "$WP_ARCHIVE"
+
+    debug-echo -s "Wordpress sucessfully fetched to ${WP_ARCHIVE}."
 fi
