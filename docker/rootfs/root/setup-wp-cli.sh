@@ -12,6 +12,15 @@ env-default WP_DEBUG            '$(is-debug && echo 1 || echo 0)'
 env-default WP_DEBUG_LOG        '$(log-path stdout)'
 env-default WORDPRESS_DEBUG     '$(is-debug && echo 1 || echo 0)'
 
+# WP-CLI's directory, for the web user: the `wp` wrapper runs WP-CLI as that
+# user, who cannot create a directory under /. Without it WP-CLI works with a
+# warning and without a download cache. The directory is part of the
+# container's own filesystem, not of a volume: the cache starts empty with
+# every container, so nothing has to clean it. The paths are the defaults set
+# above.
+mkdir -p /.wp-cli/cache /.wp-cli/packages
+chown -R www-data:www-data /.wp-cli
+
 # The phar of the release the Dockerfile pins, never the moving latest build:
 # a new WP-CLI comes as a pull request that moves WP_CLI_VERSION, and the
 # image's tests run on it.

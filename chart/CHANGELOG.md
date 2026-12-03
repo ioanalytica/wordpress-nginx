@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **WP-CLI has its download cache.** `wp` in a pod no longer prints `Warning: Failed to create directory '/.wp-cli/cache/'`, and what it downloads, a plugin with `wp plugin install` for instance, is kept in `/.wp-cli/cache` for the next call. The directory is part of the container's own filesystem, not of the data volume: it is empty when a container starts, and `wp cli cache clear` empties it at any time.
+
 ## 7.1.505
 
 * **WP-CLI 3.0.1 in the image** (2.12.0 before), the WP-CLI the image downloads WordPress with and that the start and the chart's application hooks run. The image is built the same way and the chart's own calls behave as before. For `wp` run by hand in a pod, WP-CLI 3 changes some defaults, see its [release notes](https://make.wordpress.org/cli/2026/12/01/wp-cli-v3-0-0-release-notes/): `--context` defaults to `auto` (`cli` before), `wp plugin update` and `wp theme update` skip plugins and themes that are under version control, and `wp core download --no-extract` saves a ZIP. WP-CLI runs with the PHP memory limit of the image as before (`PHP_MEMORY_LIMIT`, 256M); `wp cli info` now prints a note that recommends more.

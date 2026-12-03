@@ -22,11 +22,16 @@ if [ ! -f "$WP_ARCHIVE" ]; then
     # leaves wordpress-<version>-<locale>.zip. It goes into a directory of
     # its own, so that the one file found there afterwards is the download,
     # whatever it is called.
+    #
+    # WP-CLI also keeps a copy of what it downloads in its cache. For this
+    # one call the cache is a directory that goes when the hook ends, so the
+    # image carries WordPress once, as the archive, and an empty cache.
     WP_DL_DIR="$(mktemp -d "${WP_SRC_DIR}/.download.XXXXXX")"
-    trap 'rm -rf "$WP_DL_DIR"' EXIT
-    chown www-data:www-data "$WP_DL_DIR"
+    WP_DL_CACHE_DIR="$(mktemp -d "${WP_SRC_DIR}/.download-cache.XXXXXX")"
+    trap 'rm -rf "$WP_DL_DIR" "$WP_DL_CACHE_DIR"' EXIT
+    chown www-data:www-data "$WP_DL_DIR" "$WP_DL_CACHE_DIR"
 
-    wp core download \
+    WP_CLI_CACHE_DIR="$WP_DL_CACHE_DIR" wp core download \
         --path="$WP_DL_DIR" \
         --version="${WP_VERSION:-latest}" \
         --locale="${WORDPRESS_LOCALE:-en_US}" \
