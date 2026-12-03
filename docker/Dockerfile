@@ -100,7 +100,7 @@ ENV NGINX_KEEPALIVE_TIMEOUT="120"
 # it (docker/tests/wp-cli-test.sh holds these calls). WP_CLI_SHA256 is filled
 # by the workflow pin-checksums.yml on Renovate's pull request.
 # renovate: datasource=github-releases depName=wp-cli/wp-cli
-ARG WP_CLI_VERSION=2.12.0
+ARG WP_CLI_VERSION=3.0.1
 ARG WP_CLI_SHA256=ce34ddd838f7351d6759068d09793f26755463b4a4610a5a5c0a97b68220d85c
 ARG WPCLI_PATH=/usr/local/bin/wp-cli
 
