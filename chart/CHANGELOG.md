@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 7.1.506
 
 * **WP-CLI has its download cache.** `wp` in a pod no longer prints `Warning: Failed to create directory '/.wp-cli/cache/'`, and what it downloads, a plugin with `wp plugin install` for instance, is kept in `/.wp-cli/cache` for the next call. The directory is part of the container's own filesystem, not of the data volume: it is empty when a container starts, and `wp cli cache clear` empties it at any time.
 
