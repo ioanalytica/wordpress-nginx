@@ -1,4 +1,4 @@
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Links the GHCR package to this repository.
 LABEL org.opencontainers.image.source="https://github.com/ioanalytica/wordpress-nginx"
