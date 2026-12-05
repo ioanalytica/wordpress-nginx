@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 7.1.507
 
 * **The metrics exporter is nginx-prometheus-exporter 1.5.4** (1.5.3 before), built with Go 1.26.9 and current golang.org/x modules. It fixes the 22 known vulnerabilities of 1.5.3 in Go's standard library and in golang.org/x/crypto, x/net and x/text; a scan of 1.5.4 finds none. Only installations with `metrics.enabled` run the exporter; their pods restart at the upgrade.
 
