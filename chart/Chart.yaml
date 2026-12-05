@@ -58,7 +58,7 @@ annotations:
     - name: wordpress-idx
       image: ghcr.io/ioanalytica/wordpress-idx:7.1.506
     - name: nginx-prometheus-exporter
-      image: docker.io/nginx/nginx-prometheus-exporter:1.5.3
+      image: docker.io/nginx/nginx-prometheus-exporter:1.5.4
     - name: mariadb
       image: docker.io/mariadb:12.3.4-noble
     - name: dragonfly
