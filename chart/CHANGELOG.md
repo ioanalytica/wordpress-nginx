@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **The metrics exporter is nginx-prometheus-exporter 1.5.4** (1.5.3 before), built with Go 1.26.9 and current golang.org/x modules. It fixes the 22 known vulnerabilities of 1.5.3 in Go's standard library and in golang.org/x/crypto, x/net and x/text; a scan of 1.5.4 finds none. Only installations with `metrics.enabled` run the exporter; their pods restart at the upgrade.
+
 ## 7.1.506
 
 * **WP-CLI has its download cache.** `wp` in a pod no longer prints `Warning: Failed to create directory '/.wp-cli/cache/'`, and what it downloads, a plugin with `wp plugin install` for instance, is kept in `/.wp-cli/cache` for the next call. The directory is part of the container's own filesystem, not of the data volume: it is empty when a container starts, and `wp cli cache clear` empties it at any time.
