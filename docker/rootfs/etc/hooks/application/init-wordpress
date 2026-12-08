@@ -97,6 +97,14 @@ done
 # WORDPRESS_DB_UPDATE_TIMEOUT seconds (300; 0 sets no limit) and counts as
 # failed. WordPress writes the new database version last, so a stopped
 # upgrade is one the next start runs again.
+#
+# Emptying the caches has a limit of its own, a minute for each call: a cache
+# server that takes a connection and says nothing must not hold the start
+# either. A call that is cut off counts as failed, and the log says so.
+wp_cleanup() {
+  timeout 60 in-app web-do php /usr/local/bin/wp-cli --allow-root "$@"
+}
+
 update_database() {
   db_update="${WORDPRESS_DB_UPDATE_TIMEOUT:-300}"
   case "$db_update" in ''|*[!0-9]*) db_update=300 ;; esac
@@ -116,10 +124,10 @@ update_database() {
     0:*"already at latest"*) ;;
     0:*)
       debug-echo -s "$(printf '%s\n' "$out" | tail -n 1)"
-      wp cache flush >/dev/null 2>&1 \
+      wp_cleanup cache flush >/dev/null 2>&1 \
         || debug-echo -w "Could not empty the object cache after the database upgrade."
-      if wp cli has-command "total-cache flush" >/dev/null 2>&1; then
-        wp total-cache flush all >/dev/null 2>&1 \
+      if wp_cleanup cli has-command "total-cache flush" >/dev/null 2>&1; then
+        wp_cleanup total-cache flush all >/dev/null 2>&1 \
           || debug-echo -w "Could not empty the caches of W3 Total Cache after the database upgrade."
       fi
       ;;
