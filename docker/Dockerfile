@@ -49,7 +49,7 @@ RUN built="$(nginx -V 2>&1)"; version="$(nginx -v 2>&1)"; \
             && [ -f /usr/lib/nginx/modules/ngx_http_brotli_filter_module.so ] ;; \
     esac
 
-ENV WP_VERSION=7.1.5
+ENV WP_VERSION=7.2
 
 # Links the GHCR package to this repository.
 LABEL org.opencontainers.image.source="https://github.com/ioanalytica/wordpress-nginx"
