@@ -177,10 +177,17 @@ the upgrade, and the next start tries again. An upgrade that does not come to
 an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (120; `0` sets
 no limit), set through `extraEnvVars`, and counts as failed; emptying the
 caches afterwards takes 45 seconds at most. The upgrade runs before the web
-server starts, and both limits end before the default liveness probe gives up
-on the container, 220 seconds after its start at the earliest. Where a large
-database needs longer, raise the limit and give the probes that time as well,
-with `livenessProbe.initialDelaySeconds` or a `startupProbe`.
+server starts. With a database that answers when the container starts, both
+limits end before the default liveness probe gives up on the container, 220
+seconds after its start at the earliest. The wait for a database that does
+not answer yet comes first and uses the same time: after a long wait the
+kubelet can restart the container during the upgrade or while the caches are
+emptied. An upgrade it interrupts is run again at the next start. If it
+interrupts the emptying of the caches, the next start finds the database
+current and empties nothing: empty the caches by hand then (`wp cache flush`,
+and `wp total-cache flush all` with W3 Total Cache). Where a large database
+needs longer, raise the limit and give the probes that time as well, with
+`livenessProbe.initialDelaySeconds` or a `startupProbe`.
 
 <!-- #endregion database -->
 

@@ -109,6 +109,11 @@ done
 # which leaves the rest of the start the remainder. chart/tests/
 # template-test.sh compares the two. Whoever raises the limit for a large
 # database gives the probes that time as well.
+#
+# That holds for a database that answers when the container starts. The wait
+# above comes out of the same time, and after a long one the kubelet can
+# restart the container in the middle of this. A stopped upgrade is run
+# again; a stopped cleanup is not, the next start finds the database current.
 wp_cleanup() {
   timeout 15 in-app web-do php /usr/local/bin/wp-cli --allow-root "$@"
 }

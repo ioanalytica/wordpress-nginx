@@ -359,6 +359,11 @@ echo "=== The database upgrade at the start ends before the liveness probe gives
 # server is not up after initialDelaySeconds + (failureThreshold - 1) *
 # periodSeconds at the earliest. The limits must end before that, with half
 # a minute for the rest of the start.
+#
+# Counted from a database that answers when the container starts. The wait
+# for one that does not (WORDPRESS_DB_WAIT_TIMEOUT, 300 s) is longer than the
+# probe's time on purpose: a database that stays away is to show in the
+# pod's restarts, see "The first start waits for the database" in the README.
 HOOK="$(dirname "$0")/../../docker/rootfs/etc/hooks/application/init-wordpress"
 upgrade_limit="$(sed -n 's/^  db_update="\${WORDPRESS_DB_UPDATE_TIMEOUT:-\([0-9]*\)}"$/\1/p' "$HOOK")"
 cleanup_limit="$(sed -n 's/^  timeout \([0-9]*\) in-app web-do php .* "\$@"$/\1/p' "$HOOK")"
