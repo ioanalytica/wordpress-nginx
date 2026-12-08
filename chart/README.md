@@ -174,10 +174,13 @@ it is active.
 
 A failed upgrade does not stop the start: the log names it, wp-admin offers
 the upgrade, and the next start tries again. An upgrade that does not come to
-an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (300; `0` sets
-no limit), set through `extraEnvVars`, and counts as failed. The upgrade runs
-before the web server starts: where a large database needs minutes for it,
-give the pod's probes that time, with `startupProbe` for instance.
+an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (120; `0` sets
+no limit), set through `extraEnvVars`, and counts as failed; emptying the
+caches afterwards takes 45 seconds at most. The upgrade runs before the web
+server starts, and both limits end before the default liveness probe gives up
+on the container, 220 seconds after its start at the earliest. Where a large
+database needs longer, raise the limit and give the probes that time as well,
+with `livenessProbe.initialDelaySeconds` or a `startupProbe`.
 
 <!-- #endregion database -->
 

@@ -94,20 +94,28 @@ done
 #
 # Neither does one that does not come to an end, against a database that
 # stops answering or holds a lock: the upgrade is stopped after
-# WORDPRESS_DB_UPDATE_TIMEOUT seconds (300; 0 sets no limit) and counts as
+# WORDPRESS_DB_UPDATE_TIMEOUT seconds (120; 0 sets no limit) and counts as
 # failed. WordPress writes the new database version last, so a stopped
 # upgrade is one the next start runs again.
 #
-# Emptying the caches has a limit of its own, a minute for each call: a cache
-# server that takes a connection and says nothing must not hold the start
-# either. A call that is cut off counts as failed, and the log says so.
+# Emptying the caches has a limit of its own, 15 seconds for each of its
+# three calls: a cache server that takes a connection and says nothing must
+# not hold the start either. A call that is cut off counts as failed, and the
+# log says so.
+#
+# The limits are chosen to end before the kubelet gives up on the container:
+# under the chart's default liveness probe that is 220 seconds after the
+# start at the earliest, and upgrade and cleanup together take 165 at most,
+# which leaves the rest of the start the remainder. chart/tests/
+# template-test.sh compares the two. Whoever raises the limit for a large
+# database gives the probes that time as well.
 wp_cleanup() {
-  timeout 60 in-app web-do php /usr/local/bin/wp-cli --allow-root "$@"
+  timeout 15 in-app web-do php /usr/local/bin/wp-cli --allow-root "$@"
 }
 
 update_database() {
-  db_update="${WORDPRESS_DB_UPDATE_TIMEOUT:-300}"
-  case "$db_update" in ''|*[!0-9]*) db_update=300 ;; esac
+  db_update="${WORDPRESS_DB_UPDATE_TIMEOUT:-120}"
+  case "$db_update" in ''|*[!0-9]*) db_update=120 ;; esac
   db_update="${db_update#"${db_update%%[!0]*}"}"
   db_update="${db_update:-0}"
   if [ "$db_update" -gt 0 ]; then
