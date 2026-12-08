@@ -1071,6 +1071,11 @@ default security context constraints, cannot run the image.
 
 <!-- #region upgrading -->
 
+### To 7.2.1
+
+* **Nothing to change.** The first pod that starts on this version upgrades the WordPress database where it is behind, which is the case for an installation that came from WordPress 7.1 and whose administrator has not run the upgrade in wp-admin. The pod's log names the upgrade. The pods of the previous version serve the site meanwhile, as they do during an upgrade in wp-admin.
+* **`multisite.*` can go from a values file.** The keys had no effect and are removed; a values file that still sets them installs as before.
+
 ### To 7.1.413
 
 * **SMTP credentials outside the chart's SMTP values need `smtpProtocol`.** The chart now switches STARTTLS on itself (`SMTP_TLS=on`) when `smtpProtocol` is empty and `smtpUser`, `smtpPassword` or `smtpExistingSecret` is set; the image no longer does it for any credentials it is handed. A release that sets only the chart's SMTP values needs nothing.

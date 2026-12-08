@@ -342,6 +342,16 @@ check "everything at once"          --set phpExecutionAllowlist.mode=report \
                                     --set 'nginxCustomServerBlockAddition=# test' \
                                     --set ingress.enabled=true
 
+echo "=== One site per release: no Multisite values"
+# The chart runs one site per release: no Multisite values, and a values file
+# that still sets them changes nothing in the pod.
+if grep -q '^multisite:' "$CHART/values.yaml"; then
+    echo "FAIL: values.yaml has no multisite key — it has one"; FAILURES=$((FAILURES + 1))
+else
+    echo "ok:   values.yaml has no multisite key"
+fi
+expect "a multisite key in a values file is passed over" absent "MULTISITE" --set multisite.enable=true --set multisite.host=example.com
+
 echo "=== PHP execution allowlist renders what it claims"
 expect "enforce creates no override"     absent  "nginx-php-allowlist"
 expect "report mounts the override"      present "00-php-allowlist.conf"       --set phpExecutionAllowlist.mode=report
@@ -1121,7 +1131,6 @@ no_https_port "wordpressScheme https, startup probe" --set wordpressScheme=https
 no_https_port "Service of type NodePort"         --set service.type=NodePort
 no_https_port "Service of type ClusterIP"        --set service.type=ClusterIP
 no_https_port "NetworkPolicy with selected sources" --set networkPolicy.allowExternal=false
-no_https_port "multisite.enable"                 --set multisite.enable=true
 # TLS at the Ingress stays: its entry is rendered, and the backend is the
 # Service's HTTP port.
 TLS_INGRESS=(--set ingress.enabled=true --set ingress.hostname=blog.example.com --set ingress.tls=true --set ingress.selfSigned=true)

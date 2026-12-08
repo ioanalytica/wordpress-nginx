@@ -206,6 +206,34 @@ check_eq "the string option is stored"     "redis" 'wp total-cache option get ob
 check_eq "the integer option is stored"    "42"    'wp total-cache option get common.instance_id'
 check    "the caches flush (wp total-cache flush all)"             'wp total-cache flush all'
 
+echo "=== The start: the database follows WordPress (wp core update-db)"
+# A database one version behind stands in for the one an earlier WordPress
+# series left. W3 Total Cache is active here, so the start also empties its
+# caches after the upgrade.
+db_version="$(docker exec "$NAME" sh -c 'wp option get db_version' 2>/dev/null || true)"
+case "$db_version" in
+    ''|*[!0-9]*) fail "the database version is read (wp option get db_version) — got '$db_version'" ;;
+    *)
+        check "the database is set one version back" "wp option update db_version $((db_version - 1))"
+        since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        docker restart "$NAME" >/dev/null
+        wait_for_nginx "$NAME"
+        relog="$(docker logs --since "$since" "$NAME" 2>&1)"
+        if grep -qF "upgraded successfully from db version $((db_version - 1)) to $db_version" <<<"$relog"; then ok "the start upgrades the database"
+        else fail "the start upgrades the database — the log lacks 'upgraded successfully from db version $((db_version - 1)) to $db_version'"; fi
+        check_eq "the database is current afterwards" "$db_version" 'wp option get db_version'
+        if grep -qE "Could not empty|database upgrade failed" <<<"$relog"; then fail "the caches are emptied after the upgrade — $(grep -E 'Could not empty|database upgrade failed' <<<"$relog" | head -n 1)"
+        else ok "the caches are emptied after the upgrade"; fi
+
+        since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        docker restart "$NAME" >/dev/null
+        wait_for_nginx "$NAME"
+        relog="$(docker logs --since "$since" "$NAME" 2>&1)"
+        if grep -qE "upgraded successfully|database upgrade failed" <<<"$relog"; then fail "a current database is left alone — the start upgraded again or failed"
+        else ok "a current database is left alone"; fi
+        ;;
+esac
+
 echo "=== The build's cleanup: WP-CLI's cache"
 check    "the cache clears (wp-cli cli cache clear)" '/usr/local/bin/wp-cli --allow-root cli cache clear'
 check    "and for the web user (wp cli cache clear)" 'wp cli cache clear && [ -z "$(find /.wp-cli/cache -type f)" ]'

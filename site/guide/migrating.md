@@ -13,7 +13,7 @@ release.
 
 ## How much carries over
 
-Compared on 2026-11-05 with version 27.0.1 of the Bitnami WordPress chart: 88
+Compared on 2026-11-05 with version 27.0.1 of the Bitnami WordPress chart: 87
 of its 95 top-level keys exist in wordpress-nginx under the same name. That
 includes `wordpressUsername` and the other `wordpress*` settings, `ingress`,
 `secondaryIngress`, `persistence`, `mariadb`, `externalDatabase`, `memcached`,
@@ -32,6 +32,7 @@ Go through the lists below instead of relying on an error.
 | `apacheConfiguration`, `existingApacheConfigurationConfigMap` | The web server is NGINX. `nginxCustomServerBlockAddition` adds to its server block; the image's `nginx.conf` itself cannot be replaced through the values. |
 | `allowOverrideNone`, `htaccessPersistenceEnabled`, `customHTAccessCM` | NGINX reads no `.htaccess`. Directories a plugin protects that way are closed with `nginx.deniedPaths`; the chart reports the files it finds. See [Denied paths and .htaccess](/security/denied-paths). |
 | `volumePermissions` | Removed. |
+| `multisite` | Not read. The chart runs one site per Helm release and does not set up WordPress Multisite; give every site a release of its own. |
 | `containerPorts.https`, `service.ports.https`, `service.httpsTargetPort`, `service.nodePorts.https` | Not read. The pod has no HTTPS port: the image serves HTTP on port 80 only, and TLS ends at the Ingress. The notes after an install name the ones a values file still sets. |
 | `usePasswordFiles` | Not supported; credentials reach the containers through environment variables sourced from Secrets. |
 | `mariadb.architecture` | The bundled MariaDB is a single server. For replication, run the database outside the chart and set `externalDatabase`. |
@@ -101,7 +102,6 @@ image does not read, and no template reads the others.
 | `wordpressPlugins` | `wordpressPreinstallPlugins` installs and activates plugins; see [Plugins](/features/plugins). |
 | `allowEmptyPassword` | A password left empty in the values is generated. |
 | `overrideDatabaseSettings` | `wp-config.php` is written anew for every pod and takes the database settings from the values each time. |
-| `multisite` | The image does not set up WordPress Multisite. |
 | `nginxConfiguration` | Its content is rendered into a ConfigMap that no container mounts. `nginxCustomServerBlockAddition` adds to the server block. |
 | `existingNginxConfigurationConfigMap` | Nothing is rendered for it; the ConfigMap it names becomes a pod volume that no container mounts. That ConfigMap has to exist all the same: a pod whose volume names a missing ConfigMap does not start. |
 | `image.debug` | |

@@ -77,9 +77,46 @@ while [ -z "$installed" ]; do
   sleep 3
 done
 
+# The database of an installed WordPress follows the WordPress of the image.
+# A new WordPress series (7.1 to 7.2) changes the database, and WordPress
+# itself only offers that step to an administrator in wp-admin. It is done
+# here instead, at the start of the first container that runs the new
+# WordPress. A database that is current is left alone, so every later start,
+# and every further replica, does nothing.
+#
+# After an upgrade the caches are emptied: a request that an older container
+# answers meanwhile can put the options it read before back into a persistent
+# object cache, the old database version among them. W3 Total Cache keeps
+# more than the object cache, so it is asked too where it is active.
+#
+# A failed upgrade does not stop the start: the site is served as before,
+# wp-admin offers the upgrade, and the next start tries again.
+update_database() {
+  out="$(wp core update-db 2>&1)"
+  rc=$?
+  case "$rc:$out" in
+    0:*"already at latest"*) ;;
+    0:*)
+      debug-echo -s "$(printf '%s\n' "$out" | tail -n 1)"
+      wp cache flush >/dev/null 2>&1 \
+        || debug-echo -w "Could not empty the object cache after the database upgrade."
+      if wp cli has-command "total-cache flush" >/dev/null 2>&1; then
+        wp total-cache flush all >/dev/null 2>&1 \
+          || debug-echo -w "Could not empty the caches of W3 Total Cache after the database upgrade."
+      fi
+      ;;
+    *)
+      debug-echo -w "The WordPress database upgrade failed:"
+      printf '%s\n' "$out"
+      debug-echo -w "Going on with the start. wp-admin offers the upgrade, and the next start tries again."
+      ;;
+  esac
+}
+
 case "$installed" in
   yes)
     debug-echo -i "WordPress is already set up."
+    update_database
     ;;
   no)
     debug-echo -i "Running Wordpress installer …"

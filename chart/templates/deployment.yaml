@@ -608,18 +608,6 @@ spec:
               value: "yes"
             {{- end }}
             {{- end }}
-            {{- if .Values.multisite.enable }}
-            - name: WORDPRESS_ENABLE_MULTISITE
-              value: "yes"
-            - name: WORDPRESS_MULTISITE_HOST
-              value: {{ .Values.multisite.host | quote }}
-            - name: WORDPRESS_MULTISITE_EXTERNAL_HTTP_PORT_NUMBER
-              value: {{ .Values.service.ports.http | quote }}
-            - name: WORDPRESS_MULTISITE_NETWORK_TYPE
-              value: {{ .Values.multisite.networkType | quote }}
-            - name: WORDPRESS_MULTISITE_ENABLE_NIP_IO_REDIRECTION
-              value: {{ ternary "yes" "no" .Values.multisite.enableNipIoRedirect | quote }}
-            {{- end }}
             {{- if .Values.smtpHost }}
             - name: SMTP_HOST
               value: {{ .Values.smtpHost | quote }}

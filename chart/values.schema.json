@@ -670,46 +670,6 @@
       ],
       "default": ""
     },
-    "multisite": {
-      "title": "WordPress Multisite",
-      "type": "object",
-      "properties": {
-        "enable": {
-          "description": "Has no effect: the image does not set up WordPress Multisite",
-          "type": [
-            "boolean",
-            "integer",
-            "string"
-          ],
-          "default": false
-        },
-        "host": {
-          "description": "Has no effect, see `multisite.enable`",
-          "type": [
-            "string",
-            "number"
-          ],
-          "default": ""
-        },
-        "networkType": {
-          "description": "Has no effect, see `multisite.enable`",
-          "type": [
-            "string",
-            "number"
-          ],
-          "default": "subdomain"
-        },
-        "enableNipIoRedirect": {
-          "description": "Has no effect, see `multisite.enable`",
-          "type": [
-            "boolean",
-            "integer",
-            "string"
-          ],
-          "default": false
-        }
-      }
-    },
     "replicaCount": {
       "description": "Number of WordPress replicas to deploy",
       "type": [
