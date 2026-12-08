@@ -77,9 +77,85 @@ while [ -z "$installed" ]; do
   sleep 3
 done
 
+# The database of an installed WordPress follows the WordPress of the image.
+# A new WordPress series (7.1 to 7.2) changes the database, and WordPress
+# itself only offers that step to an administrator in wp-admin. It is done
+# here instead, at the start of the first container that runs the new
+# WordPress. A database that is current is left alone, so every later start,
+# and every further replica, does nothing.
+#
+# After an upgrade the caches are emptied: a request that an older container
+# answers meanwhile can put the options it read before back into a persistent
+# object cache, the old database version among them. W3 Total Cache keeps
+# more than the object cache, so it is asked too where it is active.
+#
+# A failed upgrade does not stop the start: the site is served as before,
+# wp-admin offers the upgrade, and the next start tries again.
+#
+# Neither does one that does not come to an end, against a database that
+# stops answering or holds a lock: the upgrade is stopped after
+# WORDPRESS_DB_UPDATE_TIMEOUT seconds (120; 0 sets no limit) and counts as
+# failed. WordPress writes the new database version last, so a stopped
+# upgrade is one the next start runs again.
+#
+# Emptying the caches has a limit of its own, 15 seconds for each of its
+# three calls: a cache server that takes a connection and says nothing must
+# not hold the start either. A call that is cut off counts as failed, and the
+# log says so.
+#
+# The limits are chosen to end before the kubelet gives up on the container:
+# under the chart's default liveness probe that is 220 seconds after the
+# start at the earliest, and upgrade and cleanup together take 165 at most,
+# which leaves the rest of the start the remainder. chart/tests/
+# template-test.sh compares the two. Whoever raises the limit for a large
+# database gives the probes that time as well.
+#
+# That holds for a database that answers when the container starts. The wait
+# above comes out of the same time, and after a long one the kubelet can
+# restart the container in the middle of this. A stopped upgrade is run
+# again; a stopped cleanup is not, the next start finds the database current.
+wp_cleanup() {
+  timeout 15 in-app web-do php /usr/local/bin/wp-cli --allow-root "$@"
+}
+
+update_database() {
+  db_update="${WORDPRESS_DB_UPDATE_TIMEOUT:-120}"
+  case "$db_update" in ''|*[!0-9]*) db_update=120 ;; esac
+  db_update="${db_update#"${db_update%%[!0]*}"}"
+  db_update="${db_update:-0}"
+  if [ "$db_update" -gt 0 ]; then
+    out="$(timeout "$db_update" in-app web-do php /usr/local/bin/wp-cli --allow-root core update-db 2>&1)"
+  else
+    out="$(wp core update-db 2>&1)"
+  fi
+  rc=$?
+  # Cut off by timeout: 124 from coreutils, 143 from BusyBox.
+  case "$rc" in
+    124|143) out="The upgrade was stopped after ${db_update} s (WORDPRESS_DB_UPDATE_TIMEOUT)." ;;
+  esac
+  case "$rc:$out" in
+    0:*"already at latest"*) ;;
+    0:*)
+      debug-echo -s "$(printf '%s\n' "$out" | tail -n 1)"
+      wp_cleanup cache flush >/dev/null 2>&1 \
+        || debug-echo -w "Could not empty the object cache after the database upgrade."
+      if wp_cleanup cli has-command "total-cache flush" >/dev/null 2>&1; then
+        wp_cleanup total-cache flush all >/dev/null 2>&1 \
+          || debug-echo -w "Could not empty the caches of W3 Total Cache after the database upgrade."
+      fi
+      ;;
+    *)
+      debug-echo -w "The WordPress database upgrade failed:"
+      printf '%s\n' "$out"
+      debug-echo -w "Going on with the start. wp-admin offers the upgrade, and the next start tries again."
+      ;;
+  esac
+}
+
 case "$installed" in
   yes)
     debug-echo -i "WordPress is already set up."
+    update_database
     ;;
   no)
     debug-echo -i "Running Wordpress installer …"

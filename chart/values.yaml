@@ -329,10 +329,9 @@ wordpressPreinstallPlugins:
 ## idempotent. (`.sql`/`.php` files are not executed by this image.)
 ## e.g:
 ## customPostInitScripts:
-##   enable-multisite.sh: |
+##   set-permalinks.sh: |
 ##     #!/bin/bash
-##     wp core multisite-install --url=example.com --title="Welcome to the WordPress Multisite" --admin_user="doesntmatternotreallyused" --admin_password="doesntmatternotreallyused" --admin_email="user@example.com"
-##     ...
+##     wp rewrite structure '/%year%/%monthnum%/%postname%/'
 ##
 customPostInitScripts: {}
 ## SMTP mail delivery for PHP mail() and wp_mail(), no mail plugin required:
@@ -398,23 +397,6 @@ extraEnvVarsCM: ""
 ## @param extraEnvVarsSecret Name of existing Secret containing extra env vars
 ##
 extraEnvVarsSecret: ""
-## @section WordPress Multisite Configuration parameters
-## NOTE: these values have no effect. The chart passes them to the container
-## as environment variables, and the image reads none of them: it neither
-## converts a site into a network nor configures one. The keys are kept so
-## that a values file written for the Bitnami WordPress chart carries over.
-##
-
-## @param multisite.enable Has no effect: the image does not set up WordPress Multisite
-## @param multisite.host Has no effect, see `multisite.enable`
-## @param multisite.networkType Has no effect, see `multisite.enable`
-## @param multisite.enableNipIoRedirect Has no effect, see `multisite.enable`
-##
-multisite:
-  enable: false
-  host: ""
-  networkType: subdomain
-  enableNipIoRedirect: false
 ## @section WordPress deployment parameters
 ##
 

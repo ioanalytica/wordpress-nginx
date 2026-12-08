@@ -342,6 +342,51 @@ check "everything at once"          --set phpExecutionAllowlist.mode=report \
                                     --set 'nginxCustomServerBlockAddition=# test' \
                                     --set ingress.enabled=true
 
+echo "=== One site per release: no Multisite values"
+# The chart runs one site per release: no Multisite values, and a values file
+# that still sets them changes nothing in the pod.
+if grep -q '^multisite:' "$CHART/values.yaml"; then
+    echo "FAIL: values.yaml has no multisite key — it has one"; FAILURES=$((FAILURES + 1))
+else
+    echo "ok:   values.yaml has no multisite key"
+fi
+expect "a multisite key in a values file is passed over" absent "MULTISITE" --set multisite.enable=true --set multisite.host=example.com
+
+echo "=== The database upgrade at the start ends before the liveness probe gives up"
+# The image stops the upgrade and the cache flushes after it at limits of
+# its own (docker/rootfs/etc/hooks/application/init-wordpress). With the
+# chart's default liveness probe the kubelet restarts a container whose web
+# server is not up after initialDelaySeconds + (failureThreshold - 1) *
+# periodSeconds at the earliest. The limits must end before that, with half
+# a minute for the rest of the start.
+#
+# Counted from a database that answers when the container starts. The wait
+# for one that does not (WORDPRESS_DB_WAIT_TIMEOUT, 300 s) is longer than the
+# probe's time on purpose: a database that stays away is to show in the
+# pod's restarts, see "The first start waits for the database" in the README.
+HOOK="$(dirname "$0")/../../docker/rootfs/etc/hooks/application/init-wordpress"
+upgrade_limit="$(sed -n 's/^  db_update="\${WORDPRESS_DB_UPDATE_TIMEOUT:-\([0-9]*\)}"$/\1/p' "$HOOK")"
+cleanup_limit="$(sed -n 's/^  timeout \([0-9]*\) in-app web-do php .* "\$@"$/\1/p' "$HOOK")"
+cleanup_calls="$(grep -c '^ *\(if \)\{0,1\}wp_cleanup ' "$HOOK")"
+liveness_budget="$(helm template tst "$CHART" 2>/dev/null | python3 -c '
+import sys, yaml
+for doc in yaml.safe_load_all(sys.stdin):
+    if isinstance(doc, dict) and doc.get("kind") == "Deployment":
+        for c in doc["spec"]["template"]["spec"]["containers"]:
+            p = c.get("livenessProbe")
+            if c["name"] == "wordpress" and p:
+                print(p["initialDelaySeconds"] + (p["failureThreshold"] - 1) * p["periodSeconds"])
+')"
+if [ -z "$upgrade_limit" ] || [ -z "$cleanup_limit" ] || [ "$cleanup_calls" -lt 1 ] || [ -z "$liveness_budget" ]; then
+    echo "FAIL: the limits are read — upgrade '$upgrade_limit', cleanup '$cleanup_limit' x $cleanup_calls, liveness '$liveness_budget'"
+    FAILURES=$((FAILURES + 1))
+elif [ $((upgrade_limit + cleanup_limit * cleanup_calls + 30)) -le "$liveness_budget" ]; then
+    echo "ok:   upgrade ${upgrade_limit} s and cleanup ${cleanup_calls} x ${cleanup_limit} s end within ${liveness_budget} s"
+else
+    echo "FAIL: upgrade ${upgrade_limit} s and cleanup ${cleanup_calls} x ${cleanup_limit} s do not end 30 s before ${liveness_budget} s"
+    FAILURES=$((FAILURES + 1))
+fi
+
 echo "=== PHP execution allowlist renders what it claims"
 expect "enforce creates no override"     absent  "nginx-php-allowlist"
 expect "report mounts the override"      present "00-php-allowlist.conf"       --set phpExecutionAllowlist.mode=report
@@ -1121,7 +1166,6 @@ no_https_port "wordpressScheme https, startup probe" --set wordpressScheme=https
 no_https_port "Service of type NodePort"         --set service.type=NodePort
 no_https_port "Service of type ClusterIP"        --set service.type=ClusterIP
 no_https_port "NetworkPolicy with selected sources" --set networkPolicy.allowExternal=false
-no_https_port "multisite.enable"                 --set multisite.enable=true
 # TLS at the Ingress stays: its entry is rendered, and the backend is the
 # Service's HTTP port.
 TLS_INGRESS=(--set ingress.enabled=true --set ingress.hostname=blog.example.com --set ingress.tls=true --set ingress.selfSigned=true)

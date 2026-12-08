@@ -162,6 +162,33 @@ container again before the limit, so a database that stays away shows in the
 pod's restarts. Past the limit the start goes on as it did before; a new
 installation is then made at the container's next start.
 
+#### The start upgrades the WordPress database
+
+A new WordPress series changes the database, and WordPress offers that step
+only to an administrator in wp-admin. The container does it when it starts
+(`wp core update-db`): the first pod on a new WordPress series upgrades the
+database, and its log names the versions. A database that is current is left
+alone, so every later start and every further replica does nothing. After an
+upgrade the object cache is emptied, and the caches of W3 Total Cache where
+it is active.
+
+A failed upgrade does not stop the start: the log names it, wp-admin offers
+the upgrade, and the next start tries again. An upgrade that does not come to
+an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (120; `0` sets
+no limit), set through `extraEnvVars`, and counts as failed; emptying the
+caches afterwards takes 45 seconds at most. The upgrade runs before the web
+server starts. With a database that answers when the container starts, both
+limits end before the default liveness probe gives up on the container, 220
+seconds after its start at the earliest. The wait for a database that does
+not answer yet comes first and uses the same time: after a long wait the
+kubelet can restart the container during the upgrade or while the caches are
+emptied. An upgrade it interrupts is run again at the next start. If it
+interrupts the emptying of the caches, the next start finds the database
+current and empties nothing: empty the caches by hand then (`wp cache flush`,
+and `wp total-cache flush all` with W3 Total Cache). Where a large database
+needs longer, raise the limit and give the probes that time as well, with
+`livenessProbe.initialDelaySeconds` or a `startupProbe`.
+
 <!-- #endregion database -->
 
 ### Cache (Dragonfly)
@@ -1070,6 +1097,11 @@ default security context constraints, cannot run the image.
 ## Upgrading
 
 <!-- #region upgrading -->
+
+### To 7.2.1
+
+* **Nothing to change.** The first pod that starts on this version upgrades the WordPress database where it is behind, which is the case for an installation that came from WordPress 7.1 and whose administrator has not run the upgrade in wp-admin. The pod's log names the upgrade. The pods of the previous version serve the site meanwhile, as they do during an upgrade in wp-admin.
+* **`multisite.*` can go from a values file.** The keys had no effect and are removed; a values file that still sets them installs as before.
 
 ### To 7.1.413
 
