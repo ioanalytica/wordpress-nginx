@@ -91,9 +91,27 @@ done
 #
 # A failed upgrade does not stop the start: the site is served as before,
 # wp-admin offers the upgrade, and the next start tries again.
+#
+# Neither does one that does not come to an end, against a database that
+# stops answering or holds a lock: the upgrade is stopped after
+# WORDPRESS_DB_UPDATE_TIMEOUT seconds (300; 0 sets no limit) and counts as
+# failed. WordPress writes the new database version last, so a stopped
+# upgrade is one the next start runs again.
 update_database() {
-  out="$(wp core update-db 2>&1)"
+  db_update="${WORDPRESS_DB_UPDATE_TIMEOUT:-300}"
+  case "$db_update" in ''|*[!0-9]*) db_update=300 ;; esac
+  db_update="${db_update#"${db_update%%[!0]*}"}"
+  db_update="${db_update:-0}"
+  if [ "$db_update" -gt 0 ]; then
+    out="$(timeout "$db_update" in-app web-do php /usr/local/bin/wp-cli --allow-root core update-db 2>&1)"
+  else
+    out="$(wp core update-db 2>&1)"
+  fi
   rc=$?
+  # Cut off by timeout: 124 from coreutils, 143 from BusyBox.
+  case "$rc" in
+    124|143) out="The upgrade was stopped after ${db_update} s (WORDPRESS_DB_UPDATE_TIMEOUT)." ;;
+  esac
   case "$rc:$out" in
     0:*"already at latest"*) ;;
     0:*)

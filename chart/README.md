@@ -162,6 +162,23 @@ container again before the limit, so a database that stays away shows in the
 pod's restarts. Past the limit the start goes on as it did before; a new
 installation is then made at the container's next start.
 
+#### The start upgrades the WordPress database
+
+A new WordPress series changes the database, and WordPress offers that step
+only to an administrator in wp-admin. The container does it when it starts
+(`wp core update-db`): the first pod on a new WordPress series upgrades the
+database, and its log names the versions. A database that is current is left
+alone, so every later start and every further replica does nothing. After an
+upgrade the object cache is emptied, and the caches of W3 Total Cache where
+it is active.
+
+A failed upgrade does not stop the start: the log names it, wp-admin offers
+the upgrade, and the next start tries again. An upgrade that does not come to
+an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (300; `0` sets
+no limit), set through `extraEnvVars`, and counts as failed. The upgrade runs
+before the web server starts: where a large database needs minutes for it,
+give the pod's probes that time, with `startupProbe` for instance.
+
 <!-- #endregion database -->
 
 ### Cache (Dragonfly)
