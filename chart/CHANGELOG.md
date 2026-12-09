@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.2.2
+
+* **The search sidecar is wordpress-idx 1.3.13** (1.3.12 before), a dependency update of the sidecar (mysql2 3.26.1). The bundled plugin moves to 1.3.13 with it, without a change of its own; its package is built on Alpine 3.25. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
+
 ## 7.2.1
 
 * **The start upgrades the WordPress database.** A new WordPress series changes the database, as WordPress 7.2 does after 7.1, and WordPress offers that step only to an administrator in wp-admin. The image now runs it (`wp core update-db`) when a container starts and finds an installed WordPress whose database is behind: the first pod of an upgrade does it, every later start and every further replica finds the database current and does nothing. After an upgrade the object cache is emptied, and the caches of W3 Total Cache where it is active. A failed upgrade does not stop the start: the log names it, wp-admin offers the upgrade, and the next start tries again. An upgrade that does not come to an end is stopped after `WORDPRESS_DB_UPDATE_TIMEOUT` seconds (120; `0` sets no limit) and counts as failed; the limit ends before the default liveness probe gives up on the container. An installation that came to 7.2.0 from WordPress 7.1 gets its database upgrade with this version, unless an administrator has run it already.
