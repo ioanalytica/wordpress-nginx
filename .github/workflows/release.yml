@@ -198,7 +198,7 @@ jobs:
       # latest release on every run.
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
-          version: v4.3.2
+          version: v4.3.3
       # This job reads nothing of prep, so it runs the check of its own, and
       # it is the one that would do the damage: package the version in the
       # file and overwrite it in the registry.
