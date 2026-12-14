@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.2.3
+
+* **The search sidecar is wordpress-idx 1.3.14** (1.3.13 before), a dependency update of the sidecar (mysql2 3.26.6). The bundled plugin moves to 1.3.14 with it and is marked as tested up to WordPress 7.2, without a change of its code. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
+
 ## 7.2.2
 
 * **The search sidecar is wordpress-idx 1.3.13** (1.3.12 before), a dependency update of the sidecar (mysql2 3.26.1). The bundled plugin moves to 1.3.13 with it, without a change of its own; its package is built on Alpine 3.25. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
