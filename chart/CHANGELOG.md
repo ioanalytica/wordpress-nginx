@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.2.4
+
+* **Dragonfly is bumped to v2.2.1** (was `v2.1.0`) for the internal cache (`memcached.enabled: true`). 2.2.1 fixes the ordering of queued transactions and a fault of the cache mode that could make keys unreachable, and its image carries the fixed glibc packages of Ubuntu 22.04 (CVE-2026-136270). The flags the chart passes stay as they are, and the image comes up with them. An installation that uses the internal cache restarts its Dragonfly pod once with the upgrade; an external cache is not touched. Upgrading is recommended where the internal cache is in use.
+
 ## 7.2.3
 
 * **The search sidecar is wordpress-idx 1.3.14** (1.3.13 before), a dependency update of the sidecar (mysql2 3.26.6). The bundled plugin moves to 1.3.14 with it and is marked as tested up to WordPress 7.2, without a change of its code. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
