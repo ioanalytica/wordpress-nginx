@@ -3,7 +3,7 @@
 
 apiVersion: v2
 name: wordpress-nginx
-version: 7.2.5
+version: 7.2.6
 appVersion: "7.2"
 
 description: >-
@@ -54,9 +54,9 @@ annotations:
       url: https://github.com/ioanalytica/wordpress-nginx/issues
   artifacthub.io/images: |
     - name: wordpress-nginx
-      image: ghcr.io/ioanalytica/wordpress-nginx:7.2.5
+      image: ghcr.io/ioanalytica/wordpress-nginx:7.2.6
     - name: wordpress-idx
-      image: ghcr.io/ioanalytica/wordpress-idx:7.2.5
+      image: ghcr.io/ioanalytica/wordpress-idx:7.2.6
     - name: nginx-prometheus-exporter
       image: docker.io/nginx/nginx-prometheus-exporter:1.5.5
     - name: mariadb

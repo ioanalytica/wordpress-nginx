@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 7.2.6
 
+* **The search sidecar is wordpress-idx 1.3.15** (1.3.14 before), a dependency update of the sidecar (mysql2 3.27.0). The bundled plugin moves to 1.3.15 with it, without a change of its code. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
 * **The metrics exporter is nginx-prometheus-exporter 1.5.5** (1.5.4 before), built with Go 1.27.5 and golang.org/x/net 0.65.0. It fixes the six vulnerabilities a scan of 1.5.4 reports as HIGH: CVE-2026-97044 and CVE-2026-97047 in Go's standard library and in golang.org/x/net, and CVE-2026-97048, CVE-2026-97049, CVE-2026-97050 and CVE-2026-97053 in Go's standard library. Only installations with `metrics.enabled` run the exporter; their pods restart at the upgrade.
 
 ## 7.2.5
