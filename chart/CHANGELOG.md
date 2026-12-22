@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **The metrics exporter is nginx-prometheus-exporter 1.5.5** (1.5.4 before), built with Go 1.27.5 and golang.org/x/net 0.65.0. It fixes the six vulnerabilities a scan of 1.5.4 reports as HIGH: CVE-2026-97044 and CVE-2026-97047 in Go's standard library and in golang.org/x/net, and CVE-2026-97048, CVE-2026-97049, CVE-2026-97050 and CVE-2026-97053 in Go's standard library. Only installations with `metrics.enabled` run the exporter; their pods restart at the upgrade.
+
 ## 7.2.5
 
 * **Rebuilt on the current Alpine 3.25 packages.** The WordPress image and the search sidecar now carry BusyBox 1.38.0-r13 (CVE-2026-124747) and shadow 4.20.5 (CVE-2026-150246). Templates, values and the sidecar's code are unchanged; every pod restarts once with the upgrade. Upgrading is recommended.

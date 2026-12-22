@@ -2000,7 +2000,7 @@
                 "string",
                 "number"
               ],
-              "default": "1.5.4"
+              "default": "1.5.5"
             },
             "digest": {
               "description": "NGINX Prometheus exporter image digest in the way sha256:aa.... Please note this parameter, if set, will override the tag",
