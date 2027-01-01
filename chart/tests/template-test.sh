@@ -1123,6 +1123,7 @@ for d in yaml.safe_load_all(sys.stdin):
             continue
         env = {e["name"]: e.get("value") for e in c["env"]}
         print("SERVER_HTTP_PORT=%s" % env.get("SERVER_HTTP_PORT"))
+        print("SERVER_HTTP_PORT entries: %d" % sum(e["name"] == "SERVER_HTTP_PORT" for e in c["env"]))
         print("container port %s: %s" % (c["ports"][0]["name"], c["ports"][0]["containerPort"]))
         for probe in ("livenessProbe", "readinessProbe"):
             target = (c.get(probe) or {}).get("httpGet") or (c.get(probe) or {}).get("tcpSocket") or {}
@@ -1143,6 +1144,12 @@ nonroot_says() {
 }
 nonroot_says "NGINX is told the default port"                    present "SERVER_HTTP_PORT=80"
 nonroot_says "NGINX is told the port of containerPorts.http"     present "SERVER_HTTP_PORT=8080"          "${NONROOT[@]}"
+# A release may set the variable itself through extraEnvVars. That entry
+# stays the only one: a server-side apply refuses two variables of one name.
+OWN_PORT=(--set-json 'extraEnvVars=[{"name":"SERVER_HTTP_PORT","value":"9090"}]')
+nonroot_says "the chart renders the variable once"               present "SERVER_HTTP_PORT entries: 1"    "${NONROOT[@]}"
+nonroot_says "an extraEnvVars SERVER_HTTP_PORT stays the only one" present "SERVER_HTTP_PORT entries: 1"  "${NONROOT[@]}" "${OWN_PORT[@]}"
+nonroot_says "and keeps its value"                               present "SERVER_HTTP_PORT=9090"          "${NONROOT[@]}" "${OWN_PORT[@]}"
 nonroot_says "the container declares that port"                  present "container port http: 8080"      "${NONROOT[@]}"
 nonroot_says "the Service keeps its port and asks by name"       present "service http: 80 -> http"       "${NONROOT[@]}"
 nonroot_says "the readiness probe asks by name"                  present "readinessProbe asks the port http" "${NONROOT[@]}"
@@ -1162,6 +1169,13 @@ expect "the init container asks who it is"       present 'if [ "$(id -u)" = 0 ];
 expect "it changes owners through that check"    absent  ' chown www-data:www-data /wordpress' --show-only templates/deployment.yaml
 expect "also for the index directory"            absent  ' chown 1000:1000 /idx' --show-only templates/deployment.yaml --set idx.enabled=true
 expect "a volume it cannot write stops it"       present 'the volume is not writable for the user' --show-only templates/deployment.yaml
+# Root hands the entries to the web user and keeps the directory they are in.
+# Such a volume holds everything the script needs, so the directory has to be
+# writable only where an entry is missing.
+expect "a directory it cannot write counts only with an entry missing" present \
+        '&& [ -f /wordpress/salts.php ] && [ -e /wordpress/wp-config.php ] || stopped=1' --show-only templates/deployment.yaml
+expect "a wp-config.php it cannot write stops it" present \
+        'if [ -e /wordpress/wp-config.php ] && [ ! -w /wordpress/wp-config.php ]; then' --show-only templates/deployment.yaml
 check  "a release without root"                  "${NONROOT[@]}" --set idx.enabled=true --set metrics.enabled=true
 # Two settings next to such a user give a container that stops while it
 # starts; the render fails and says which value to change.

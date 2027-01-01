@@ -144,7 +144,18 @@ spec:
                 own() { chown "$@"; }
               else
                 own() { :; }
-                if [ ! -w /wordpress ] || { [ -e /wordpress/wp-config.php ] && [ ! -w /wordpress/wp-config.php ]; }; then
+                # The directory has to take an entry only where one is
+                # missing. A volume that root has prepared holds them all as
+                # the web user's, in a directory that stays root's own.
+                stopped=""
+                if [ ! -w /wordpress ]; then
+                  [ -d /wordpress/wp-content ] && [ -f /wordpress/nginx.conf ] \
+                    && [ -f /wordpress/salts.php ] && [ -e /wordpress/wp-config.php ] || stopped=1
+                fi
+                if [ -e /wordpress/wp-config.php ] && [ ! -w /wordpress/wp-config.php ]; then
+                  stopped=1
+                fi
+                if [ -n "$stopped" ]; then
                   echo "ERROR: the volume is not writable for the user $(id -u) with group $(id -g)." >&2
                   echo "Run the containers as the user its files belong to (www-data is 33), or make them writable for that user or for group 0; podSecurityContext.fsGroup does that where the storage applies it." >&2
                   exit 1
@@ -719,9 +730,13 @@ spec:
               value: {{ .Values.containerPorts.http | quote }}
             # The port NGINX listens on: the start of the image moves its
             # listener there. Without it the container would listen on 80
-            # whatever containerPorts.http says.
+            # whatever containerPorts.http says. An entry of that name in
+            # extraEnvVars keeps the say, as with WORDPRESS_CONFIG_EXTRA
+            # above.
+            {{- if not (include "wordpress.extraEnvVarsSet" (dict "name" "SERVER_HTTP_PORT" "context" $)) }}
             - name: SERVER_HTTP_PORT
               value: {{ .Values.containerPorts.http | quote }}
+            {{- end }}
             {{- if .Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) | nindent 12 }}
             {{- end }}
