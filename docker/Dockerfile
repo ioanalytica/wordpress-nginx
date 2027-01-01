@@ -247,6 +247,26 @@ RUN sed -i -E 's/^([[:space:]]*fastcgi_keep_conn[[:space:]]+)on;/\1off;/' /etc/n
  && rm /tmp/nginx-without-comments
 
 ################################################################################
+# The base image starts NGINX with the user of its worker processes on the
+# command line, whoever the container runs as. Only root can change the
+# user, so a container that runs as another user had NGINX say at every
+# start that the directive is ignored. The start script now passes the
+# directive only as root, where it reads as before.
+# The greps guard the change: the build fails if the start script no longer
+# has the two places the sed expects, or still passes the directive
+# unconditionally.
+# hadolint ignore=DL3059,SC2016
+RUN sed -i \
+        -e 's~^exec wait-for ~user_directive=""\n[ "$(id -u)" = 0 ] \&\& user_directive="user $APP_USER $APP_GROUP;"\n&~' \
+        -e 's~nginx -g "daemon off;user $APP_USER $APP_GROUP;pid $NGINX_PID;"$~nginx -g "daemon off;${user_directive}pid $NGINX_PID;"~' \
+        /etc/s6-overlay/user-bundles.d/nginx/run \
+ && grep -qxF '[ "$(id -u)" = 0 ] && user_directive="user $APP_USER $APP_GROUP;"' /etc/s6-overlay/user-bundles.d/nginx/run \
+ && grep -qF 'nginx -g "daemon off;${user_directive}pid $NGINX_PID;"' /etc/s6-overlay/user-bundles.d/nginx/run \
+ && [ "$(grep -c 'user \$APP_USER' /etc/s6-overlay/user-bundles.d/nginx/run)" = 1 ] \
+ && [ "$(grep -c 'nginx -g' /etc/s6-overlay/user-bundles.d/nginx/run)" = 1 ] \
+ && bash -n /etc/s6-overlay/user-bundles.d/nginx/run
+
+################################################################################
 # Any user of group 0 can run the image, root stays the default (shinsenter/php
 # 7.0.0, "Run as non-root"). Such a container writes the NGINX and PHP
 # settings of its start and unpacks WordPress as its own user, so these paths

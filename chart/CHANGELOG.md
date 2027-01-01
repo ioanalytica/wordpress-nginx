@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* **A container that runs without root starts without NGINX's warning about the `user` directive.** The start of the image passed NGINX the user of its worker processes whoever the container ran as. Only root can set that user, so NGINX said at every start that it ignores the directive. The start now passes it only as root, where nothing changes.
+
 ## 7.2.7
 
 * **The image is built on shinsenter/php 7.0.0** (a 6.x build before) and the current Alpine 3.25 packages, SQLite 3.54.1-r2 among them (CVE-2026-154739, CVE-2026-154740). The container starts as root as before, and values and templates are unchanged; every pod restarts once with the upgrade. Upgrading is recommended. What changes in the image:
