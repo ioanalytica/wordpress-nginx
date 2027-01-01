@@ -391,13 +391,13 @@ cexec 'mkdir -p /tmp/stub \
   && printf "%s\n" "#!/bin/sh" "echo \"\$@\" > /tmp/msmtp-args" "cat > /tmp/msmtp-msg" > /tmp/stub/msmtp \
   && chmod 0755 /tmp/stub/msmtp'
 
-# assert_args <description> <"present"|"absent"> <needle> <env-prefix>
+# assert_args <description> <"present"|"absent"> <needle> <env-prefix> [sendmail-arguments]
 # Sends a minimal message through the wrapper with the given SMTP_* variables
 # and asserts on the msmtp arguments the wrapper composed.
 assert_args() {
-    local desc="$1" mode="$2" needle="$3" env="$4" args
+    local desc="$1" mode="$2" needle="$3" env="$4" extra="${5:-}" args
     cexec 'rm -f /tmp/msmtp-args'
-    args="$(docker exec "$NAME" sh -c "printf 'From: a@example.com\nTo: b@example.com\nSubject: t\n\nx\n' | PATH=/tmp/stub:\$PATH $env /usr/local/utils/sendmail -t >/dev/null 2>&1; cat /tmp/msmtp-args 2>/dev/null")"
+    args="$(docker exec "$NAME" sh -c "printf 'From: a@example.com\nTo: b@example.com\nSubject: t\n\nx\n' | PATH=/tmp/stub:\$PATH $env /usr/local/utils/sendmail -t $extra >/dev/null 2>&1; cat /tmp/msmtp-args 2>/dev/null")"
     if printf '%s' "$args" | grep -qF -- "$needle"; then
         if [ "$mode" = present ]; then echo "ok:   $desc"
         else echo "FAIL: $desc — found '$needle' in: $args"; FAILURES=$((FAILURES + 1)); fi
@@ -412,6 +412,13 @@ assert_args "port reaches msmtp"                    present "--port=587"        
 assert_args "TLS on requests STARTTLS"              present "--tls=on"           'SMTP_HOST=relay SMTP_TLS=on'
 assert_args "TLS on leaves the STARTTLS default"    absent  "--tls-starttls"     'SMTP_HOST=relay SMTP_TLS=on'
 assert_args "implicit TLS disables STARTTLS"        present "--tls-starttls=off" 'SMTP_HOST=relay SMTP_TLS=on SMTP_STARTTLS=off'
+# The wrapper runs msmtp in two places (since shinsenter/php 7.0.0): a message
+# without SMTP_FROM and without -f, like the one above, is piped into msmtp
+# after the wrapper has read its header block; with either of them the
+# wrapper execs msmtp. The option has to reach both.
+assert_args "implicit TLS holds with a sender address" present "--tls-starttls=off" 'SMTP_HOST=relay SMTP_FROM=news@example.com SMTP_TLS=on SMTP_STARTTLS=off'
+assert_args "implicit TLS holds with -f"             present "--tls-starttls=off" 'SMTP_HOST=relay SMTP_TLS=on SMTP_STARTTLS=off' '-f bounce@example.com'
+assert_args "-f keeps the caller's envelope sender"  absent  "--from=news@example.com" 'SMTP_HOST=relay SMTP_FROM=news@example.com' '-f bounce@example.com'
 assert_args "user switches auth on"                 present "--auth=on"          'SMTP_HOST=relay SMTP_USER=u'
 # The wrapper has no TLS default of its own to rely on: whether credentials
 # alone switch TLS on has changed between builds of the base image. The
@@ -444,11 +451,11 @@ echo "=== SMTP wrapper rewrites the From header when SMTP_FROM is set"
 # must never be touched. Same stub msmtp - assertions run on the message it
 # captured.
 
-# assert_msg <description> <"present"|"absent"> <needle> <env-prefix> <message-file>
+# assert_msg <description> <"present"|"absent"> <needle> <env-prefix> <message-file> [sendmail-arguments]
 assert_msg() {
-    local desc="$1" mode="$2" needle="$3" env="$4" msgfile="$5" msg
-    cexec 'rm -f /tmp/msmtp-msg'
-    msg="$(docker exec "$NAME" sh -c "PATH=/tmp/stub:\$PATH $env /usr/local/utils/sendmail -t < $msgfile >/dev/null 2>&1; cat /tmp/msmtp-msg 2>/dev/null")"
+    local desc="$1" mode="$2" needle="$3" env="$4" msgfile="$5" extra="${6:-}" msg
+    cexec 'rm -f /tmp/msmtp-msg /tmp/msmtp-args'
+    msg="$(docker exec "$NAME" sh -c "PATH=/tmp/stub:\$PATH $env /usr/local/utils/sendmail -t $extra < $msgfile >/dev/null 2>&1; cat /tmp/msmtp-msg 2>/dev/null")"
     if printf '%s' "$msg" | grep -qF -- "$needle"; then
         if [ "$mode" = present ]; then echo "ok:   $desc"
         else echo "FAIL: $desc — found '$needle' in message:"; printf '%s\n' "$msg" | sed 's/^/      /'; FAILURES=$((FAILURES + 1)); fi
@@ -480,6 +487,24 @@ else
     echo "FAIL: without SMTP_FROM the message was altered"
     FAILURES=$((FAILURES + 1))
 fi
+# The caller's -f sets the envelope only: the header follows SMTP_FROM all
+# the same, as the relay compares it with the authenticated identity.
+assert_msg "header From is replaced with -f too"  present 'From: news@example.com'    "$FROMENV" /tmp/msg-plain '-f bounce@example.com'
+# A message without a From header and without SMTP_FROM: the wrapper reads
+# the header block to find that out, and has to put it back before the rest
+# of the message. Such a message leaves with user@hostname as its envelope
+# sender (since shinsenter/php 7.0.0; msmtp refused it before).
+assert_msg "without any From the headers are kept" present 'To: b@example.com'        'SMTP_HOST=relay' /tmp/msg-nofrom
+if docker exec "$NAME" sh -c 'cmp -s /tmp/msg-nofrom /tmp/msmtp-msg'; then
+    echo "ok:   without any From the message passes through byte-identical"
+else
+    echo "FAIL: without any From the message was altered"
+    FAILURES=$((FAILURES + 1))
+fi
+check "without any From the envelope sender is user@hostname" 'grep -qE -- "--from=[^ @]+@[^ ]+" /tmp/msmtp-args'
+# Whatever calls /usr/sbin/sendmail instead of PHP's sendmail_path gets the
+# same wrapper, with the SMTP_* settings and the two changes of this image.
+check "/usr/sbin/sendmail is the wrapper" '[ "$(readlink -f /usr/sbin/sendmail)" = /usr/local/utils/sendmail ]'
 cexec 'rm -rf /tmp/stub /tmp/msmtp-args /tmp/msmtp-msg /tmp/msg-plain /tmp/msg-folded /tmp/msg-nofrom'
 
 echo "=== The start hands the upload directories that belong to root to the web user"

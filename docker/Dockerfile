@@ -27,7 +27,7 @@ RUN apk update && apk upgrade --no-cache && rm -rf /var/cache/apk/* \
  && find /etc -xdev -name '*.apk-new' -delete
 
 # The base image builds its own NGINX with the Brotli module compiled in
-# (1.31.10 of the mainline series in shinsenter/php 6.3.0). Since 6.3.0 it is
+# (1.31.11 of the mainline series in shinsenter/php 7.0.0). Since 6.3.0 it is
 # no package at all: the package database has no nginx entry, so the upgrade
 # above cannot touch it, `apk info` does not show it and a scanner that reads
 # the package database does not see it. `nginx -v` tells which NGINX runs.
@@ -133,30 +133,56 @@ RUN sed -i -e 's|:="mailpit"|:=""|' -e 's|:="1025"|:=""|' /usr/local/etc/.env \
 # msmtp's default tls_starttls=on means STARTTLS (port 587). Implicit-TLS
 # submission (smtps, port 465) additionally needs --tls-starttls=off, which
 # the wrapper has no variable for - so teach it SMTP_STARTTLS in the same
-# style as its other options. It goes in right before the final exec line:
-# that line has outlived rewrites of the option blocks above it (the
-# SMTP_TLS one-liner became an if/elif block and a one-liner again), and
-# every option is set by then, so --tls-starttls lands after the wrapper's
+# style as its other options.
+# Since shinsenter/php 7.0.0 the wrapper runs msmtp in two places: it reads
+# the header block of a message that comes without SMTP_FROM and without -f
+# to look for a From header, and pipes such a message into msmtp; every
+# other message goes to an msmtp it execs. Both calls take the same
+# $options, so the new option goes in once, right before the first of them:
+# every option is set by then, and --tls-starttls lands after the wrapper's
 # own --tls.
-# The grep guards the insertion: if the base image rewrites the wrapper and
-# the sed anchor no longer matches, the build fails here instead of silently
-# shipping an image where smtpProtocol=ssl configures nothing.
+# /usr/sbin/sendmail is a link to the wrapper since 7.0.0, so a program
+# that calls that path gets this change and the next one as well.
+# The checks guard the insertion: if the base image rewrites the wrapper and
+# the sed anchor no longer matches, if it runs msmtp a third time or if one
+# of the calls comes before the new line or without $options, the build
+# fails here instead of silently shipping an image where smtpProtocol=ssl
+# configures nothing. They read copies of the wrapper, one without its
+# comments and one from the new line on: a command that fails stops the
+# build then, where in a pipe it would leave the next one nothing to count.
 # SC2016: the single quotes are the point - sed must see the literal $
 # of the wrapper's own variables, not a build-time expansion.
 # hadolint ignore=SC2016
-RUN sed -i 's|^exec msmtp $options "$@"$|[ -n "$SMTP_STARTTLS" ] \&\& options="$options --tls-starttls=$SMTP_STARTTLS"\n&|' /usr/local/utils/sendmail \
+RUN sed -i 's~^\[ "$buffered" -eq 1 ] || exec msmtp $options "$@"$~[ -n "$SMTP_STARTTLS" ] \&\& options="$options --tls-starttls=$SMTP_STARTTLS"\n&~' /usr/local/utils/sendmail \
  && grep -qF -- '--tls-starttls=$SMTP_STARTTLS' /usr/local/utils/sendmail \
+ && grep -v '^[[:space:]]*#' /usr/local/utils/sendmail > /tmp/sendmail-without-comments \
+ && [ "$(grep -cE '(^|[[:space:]])msmtp[[:space:]]' /tmp/sendmail-without-comments)" = 2 ] \
+ && sed -n '/--tls-starttls=\$SMTP_STARTTLS/,$p' /usr/local/utils/sendmail > /tmp/sendmail-from-new-line \
+ && [ "$(grep -cF 'msmtp $options "$@"' /tmp/sendmail-from-new-line)" = 2 ] \
+ && rm /tmp/sendmail-without-comments /tmp/sendmail-from-new-line \
  && bash -n /usr/local/utils/sendmail
 
 # With SMTP_FROM set, the message's From *header* is rewritten to match it
 # (plus SMTP_FROM_NAME as display name) on the way into msmtp - see
 # rewrite-mail-from for why this is a transport concern and not WordPress'.
-# Same guard pattern as above: if the base image reshapes the wrapper's
-# final exec line, the build fails instead of silently dropping the rewrite.
+# Both msmtp calls of the wrapper go through $send, which is msmtp alone or
+# msmtp behind the rewrite. As the wrapper stands, a message with SMTP_FROM
+# set takes the exec call; the piped one gets the same treatment, so that
+# the rewrite does not depend on which of the two a later wrapper picks.
+# Same guard pattern as above: if the base image reshapes one of the two
+# call lines, the build fails instead of silently dropping the rewrite. The
+# last check finds a call that still runs msmtp directly.
 # SC2016: single quotes intended, as above.
 # hadolint ignore=SC2016
-RUN sed -i 's|^exec msmtp $options "$@"$|[ -n "$SMTP_FROM" ] \&\& exec /usr/local/utils/rewrite-mail-from msmtp $options "$@"\nexec msmtp $options "$@"|' /usr/local/utils/sendmail \
- && grep -qF -- 'rewrite-mail-from msmtp' /usr/local/utils/sendmail \
+RUN sed -i \
+        -e 's~^\[ "$buffered" -eq 1 ] || exec msmtp $options "$@"$~send="msmtp"\n[ -n "$SMTP_FROM" ] \&\& send="/usr/local/utils/rewrite-mail-from msmtp"\n[ "$buffered" -eq 1 ] || exec $send $options "$@"~' \
+        -e 's~^\({ printf .%s. "$headers"; cat; } | \)msmtp $options "$@"$~\1$send $options "$@"~' \
+        /usr/local/utils/sendmail \
+ && grep -qF 'send="/usr/local/utils/rewrite-mail-from msmtp"' /usr/local/utils/sendmail \
+ && [ "$(grep -cF '$send $options "$@"' /usr/local/utils/sendmail)" = 2 ] \
+ && grep -v '^[[:space:]]*#' /usr/local/utils/sendmail > /tmp/sendmail-without-comments \
+ && ! grep -E '(^|[[:space:]])msmtp[[:space:]]' /tmp/sendmail-without-comments \
+ && rm /tmp/sendmail-without-comments \
  && bash -n /usr/local/utils/sendmail /usr/local/utils/rewrite-mail-from
 
 # The image serves the site over HTTP on port 80 and nothing else: TLS ends
@@ -171,7 +197,10 @@ RUN sed -i 's|^exec msmtp $options "$@"$|[ -n "$SMTP_FROM" ] \&\& exec /usr/loca
 # settings of the http block went the same way; they are left out of this
 # image's nginx.conf.
 # The base image's start hook finds no dhparam.pem then and says in the log
-# that it disables ssl_dhparam, a directive this image no longer has.
+# that it disables ssl_dhparam, a directive this image no longer has. With
+# SERVER_HTTP_PORT set (shinsenter/php 7.0.0) the hook moves the listeners
+# of 00-default.conf and of the removed 00-ext-http3.conf: sed reports the
+# missing file in the log and moves the port 80 listeners all the same.
 # The greps guard the removal: if the base image moves a listener to another
 # file, renames one of the files or adds a certificate elsewhere in the NGINX
 # configuration, the build fails here instead of shipping an image that
