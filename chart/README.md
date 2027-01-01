@@ -1182,7 +1182,7 @@ WordPress pod as root.
   * **A release that set `containerSecurityContext.enabled: true` and nothing else** ran as root within a context and runs without root now. To stay as it was, it sets `runAsUser: 0`, `runAsNonRoot: false` and `capabilities.drop: []`.
   * **Hooks and scripts of your own that need root** (`customPostInitScripts`, a `lifecycleHooks` command, `kubectl exec` habits such as `chown` or installing a package) run as www-data now.
   * **A cache server with a persistent volume on storage that does not apply `fsGroup`** (NFS, hostPath) may find a data directory that root owns: it then starts with the snapshot it can read and cannot write a new one. Hand the directory to user 999, or run the cache as before with `memcached.containerSecurityContext.enabled: false`.
-  * **To keep WordPress as root**, set `containerSecurityContext.enabled: false`; [Running as root](#running-as-root) has both ways and what they differ in.
+  * **To keep WordPress as root**, set `containerSecurityContext.enabled: false`; "Running as root" under Security Context has both ways and what they differ in.
 * **The bundled cache server starts again.** With `memcached.enabled: true` it did not start on 7.2.4 to 7.2.7. A release that has it enabled gets a running cache with this version, and the value can be switched on for a release that is already installed.
 * **With `wordpressConfigureCache`, the chart switches W3 Total Cache's own HTTP compression off at every start**, and the object cache and the database cache take effect at the first start. Nothing to do: NGINX in the image compresses. A release that set the plugin's compression on by hand finds it off again.
 
