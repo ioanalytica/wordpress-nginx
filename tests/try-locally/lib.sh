@@ -23,7 +23,7 @@ PAGE_NAMESPACE="wordpress"
 # shellcheck disable=SC2034  # read by run.sh and test.sh
 PAGE_BLOCKS=("## 1. |1" "## 2. |1" "## 2. |2" "## 3. |1" "## 3. |2"
              "## 3. |3" "## 4. |1" "## 4. |2" "## 5. |1" "## 6. |1"
-             "## 6. |2" "## 6. |3" "## 6. |4" "## Clean up|1")
+             "## 6. |2" "## 6. |3" "## 6. |4" "## 7. |1" "## Clean up|1")
 
 # The output blocks the run compares word for word with what the commands
 # print, as "HEADING|N" of the plain blocks. The others are shortened on the

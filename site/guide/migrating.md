@@ -46,11 +46,9 @@ Go through the lists below instead of relying on an error.
 |---|---|---|
 | `mariadb.auth.database`, `externalDatabase.database` | `bitnami_wordpress` | `wordpress` |
 | `mariadb.auth.username`, `externalDatabase.user` | `bn_wordpress` | `wp_user` |
-| `containerPorts.http` | `8080` | `80` |
-| `podSecurityContext.enabled`, `containerSecurityContext.enabled` | `true` | `false` |
-| `containerSecurityContext.runAsUser`, `.runAsGroup` | `1001` | `0` |
-| `containerSecurityContext.runAsNonRoot`, `.readOnlyRootFilesystem` | `true` | `false` |
-| `containerSecurityContext.capabilities.drop` | `["ALL"]` | `[]` |
+| `containerSecurityContext.runAsUser`, `.runAsGroup` | `1001` | `33`, `0` |
+| `podSecurityContext.fsGroup` | `1001` | `33` |
+| `containerSecurityContext.readOnlyRootFilesystem` | `true` | `false` |
 | `readinessProbe.httpGet.path`, `startupProbe.httpGet.path` | `/wp-login.php` | `/healthz.php` |
 | `image.pullPolicy` | `IfNotPresent` | `Always` |
 | `metrics.image` | an Apache exporter | `nginx/nginx-prometheus-exporter` |

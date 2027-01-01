@@ -534,7 +534,7 @@ resources: {}
 ## @param containerPorts.http WordPress HTTP container port: NGINX listens on it, and the Service, the Ingress and the probes reach it by its name. A container that runs without root needs a port above 1023, such as 8080
 ##
 containerPorts:
-  http: 80
+  http: 8080
 ## @param extraContainerPorts Optionally specify extra list of additional ports for WordPress container(s)
 ## e.g:
 ## extraContainerPorts:
@@ -544,43 +544,51 @@ containerPorts:
 extraContainerPorts: []
 ## Configure Pods Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+##
+## The containers run without root by default (containerSecurityContext
+## below), so the init container cannot take a new volume over as root did.
+## `fsGroup: 33` has the kubelet do it where the storage applies the setting
+## (block storage, emptyDir): the volume's top directory gets
+## the group of www-data and its write bit, and the containers get that
+## group. Storage that does not apply it (NFS, hostPath) has to hand out a
+## directory the user can write, or the files of an existing installation,
+## which belong to www-data. `OnRootMismatch` spares a large volume the walk
+## through every file at each start.
 ## @param podSecurityContext.enabled Enabled WordPress pods' Security Context
-## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+## @param podSecurityContext.fsGroupChangePolicy Set filesystem group change policy; `OnRootMismatch` changes the files only when the volume's top directory does not have the group yet
 ## @param podSecurityContext.sysctls Set kernel settings using the sysctl interface
 ## @param podSecurityContext.supplementalGroups Set filesystem extra groups
-## @param podSecurityContext.fsGroup Set WordPress pod's Security Context fsGroup
+## @param podSecurityContext.fsGroup Set WordPress pod's Security Context fsGroup; 33 is the group of www-data, who owns WordPress' files
 ##
 podSecurityContext:
-  enabled: false
-  fsGroupChangePolicy: Always
+  enabled: true
+  fsGroupChangePolicy: OnRootMismatch
   sysctls: []
   supplementalGroups: []
-  fsGroup: 1001
+  fsGroup: 33
 ## Configure Container Security Context, of the WordPress container and of
 ## the init container that prepares the volume
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
 ##
-## The image starts as root by default and writes to the root filesystem
-## while starting. The init container sets the owner of the files it creates
-## on the volume. So the defaults keep the user root, the root filesystem
-## writable and the container runtime's default capabilities, and what
-## `enabled: true` adds is `allowPrivilegeEscalation: false`,
-## `privileged: false` and the `RuntimeDefault` seccomp profile.
-## With `readOnlyRootFilesystem: true` the pod does not start, and as root it
-## does not get ready with all capabilities dropped either.
-##
-## Without root, both containers run as any user that has group 0:
-## `runAsUser: 33` (www-data, who owns the files of an existing
-## installation), `runAsGroup: 0`, `runAsNonRoot: true` and
-## `capabilities.drop: ["ALL"]`, next to `containerPorts.http: 8080`.
-## "Running without root" in the README says what that changes and what it
-## costs: PHP is then the user that writes the NGINX configuration.
+## Both containers run without root by default: as www-data (user 33), who
+## owns the files of an existing installation, with group 0, without any
+## capability, and with NGINX on `containerPorts.http: 8080`. The image runs
+## as any user that has group 0; its start writes its settings to paths the
+## image leaves writable for that group, so the root filesystem stays
+## writable: with `readOnlyRootFilesystem: true` the pod does not start.
 ## A `runAsGroup` other than 0 for such a user, or dropped capabilities while
 ## `allowPrivilegeEscalation` is true, fail the render: the container would
 ## stop while it starts.
+##
+## The image itself starts as root when nothing says otherwise, and the chart
+## can run it so: `enabled: false` sets no security context at all, and
+## `runAsUser: 0` with `runAsNonRoot: false` and `capabilities.drop: []`
+## keeps `allowPrivilegeEscalation: false` and the seccomp profile. As root
+## the container does not get ready with all capabilities dropped.
+## "Running as root" in the README says what the two ways differ in.
 ## @param containerSecurityContext.enabled Enabled containers' Security Context
 ## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser; 0 is root, the image's default. Another user needs `runAsGroup: 0`
+## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser; 33 is www-data. 0 is root, the image's own default; any other user needs `runAsGroup: 0`
 ## @param containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup; a user other than root needs 0
 ## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot; `true` needs a `runAsUser` other than 0
 ## @param containerSecurityContext.privileged Set container's Security Context privileged
@@ -590,16 +598,16 @@ podSecurityContext:
 ## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
 ##
 containerSecurityContext:
-  enabled: false
+  enabled: true
   seLinuxOptions: {}
-  runAsUser: 0
+  runAsUser: 33
   runAsGroup: 0
-  runAsNonRoot: false
+  runAsNonRoot: true
   privileged: false
   readOnlyRootFilesystem: false
   allowPrivilegeEscalation: false
   capabilities:
-    drop: []
+    drop: ["ALL"]
   seccompProfile:
     type: "RuntimeDefault"
 ## Configure extra options for WordPress containers' liveness, readiness and startup probes
@@ -1176,12 +1184,28 @@ metrics:
   ## Container Security Context
   ## @param metrics.containerSecurityContext.enabled Enabled NGINX Exporter containers' Security Context
   ## @param metrics.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the NGINX Exporter container
-  ## @param metrics.containerSecurityContext.runAsUser Set NGINX Exporter container's Security Context runAsUser
+  ## @param metrics.containerSecurityContext.runAsUser Set NGINX Exporter container's Security Context runAsUser; 1001 is the user of the exporter's image
+  ## @param metrics.containerSecurityContext.runAsGroup Set NGINX Exporter container's Security Context runAsGroup
+  ## @param metrics.containerSecurityContext.runAsNonRoot Set NGINX Exporter container's Security Context runAsNonRoot
+  ## @param metrics.containerSecurityContext.privileged Set NGINX Exporter container's Security Context privileged
+  ## @param metrics.containerSecurityContext.readOnlyRootFilesystem Set NGINX Exporter container's Security Context readOnlyRootFilesystem; the exporter writes no file
+  ## @param metrics.containerSecurityContext.allowPrivilegeEscalation Set NGINX Exporter container's Security Context allowPrivilegeEscalation
+  ## @param metrics.containerSecurityContext.capabilities.drop List of capabilities to be dropped from the NGINX Exporter container
+  ## @param metrics.containerSecurityContext.seccompProfile.type Set NGINX Exporter container's Security Context seccomp profile
   ##
   containerSecurityContext:
-    enabled: false
+    enabled: true
     seLinuxOptions: {}
     runAsUser: 1001
+    runAsGroup: 1001
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
   ## Metrics liveness/readiness/startup probes
   ## The chart adds what each probe asks: liveness and readiness GET /metrics
   ## on the exporter's port, startup opens a TCP connection to it.
@@ -1331,6 +1355,33 @@ idx:
     ## the tag is the chart version: a release builds this image together
     ## with the chart — do not set it here
     pullPolicy: IfNotPresent
+  ## Security context of the sidecar. It runs as the user of its image
+  ## (node, 1000), without capabilities. Where the WordPress container runs
+  ## without root, the chart adds `runAsGroup: 0` to it: the init container
+  ## then leaves the index directory writable for that group instead of
+  ## handing it to the sidecar's user.
+  ## @param idx.containerSecurityContext.enabled Enabled the sidecar's Security Context
+  ## @param idx.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the sidecar
+  ## @param idx.containerSecurityContext.runAsUser Set the sidecar's Security Context runAsUser; 1000 is the user of its image, who owns an existing index
+  ## @param idx.containerSecurityContext.runAsNonRoot Set the sidecar's Security Context runAsNonRoot
+  ## @param idx.containerSecurityContext.privileged Set the sidecar's Security Context privileged
+  ## @param idx.containerSecurityContext.readOnlyRootFilesystem Set the sidecar's Security Context readOnlyRootFilesystem
+  ## @param idx.containerSecurityContext.allowPrivilegeEscalation Set the sidecar's Security Context allowPrivilegeEscalation
+  ## @param idx.containerSecurityContext.capabilities.drop List of capabilities to be dropped from the sidecar
+  ## @param idx.containerSecurityContext.seccompProfile.type Set the sidecar's Security Context seccomp profile
+  ##
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 1000
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: false
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
   ## @param idx.port wordpress-idx container port
   ##
   port: 3000
@@ -1702,6 +1753,41 @@ mariadb:
     ##     memory: 512Mi
     ##
     resources: {}
+    ## Security contexts of the bundled MariaDB. It runs as the user of its image
+    ## (mysql, 999), without capabilities. `fsGroup` lets that user write a new
+    ## volume where the storage applies the setting; data that an earlier
+    ## release wrote stays readable and writable for it.
+    ## @param mariadb.primary.podSecurityContext.enabled Enabled the pod's Security Context
+    ## @param mariadb.primary.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+    ## @param mariadb.primary.podSecurityContext.fsGroup Set the pod's Security Context fsGroup
+    ## @param mariadb.primary.containerSecurityContext.enabled Enabled the container's Security Context
+    ## @param mariadb.primary.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+    ## @param mariadb.primary.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+    ## @param mariadb.primary.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+    ## @param mariadb.primary.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+    ## @param mariadb.primary.containerSecurityContext.privileged Set the container's Security Context privileged
+    ## @param mariadb.primary.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+    ## @param mariadb.primary.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+    ## @param mariadb.primary.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+    ## @param mariadb.primary.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+    ##
+    podSecurityContext:
+      enabled: true
+      fsGroupChangePolicy: OnRootMismatch
+      fsGroup: 999
+    containerSecurityContext:
+      enabled: true
+      seLinuxOptions: {}
+      runAsUser: 999
+      runAsGroup: 999
+      runAsNonRoot: true
+      privileged: false
+      readOnlyRootFilesystem: false
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+      seccompProfile:
+        type: "RuntimeDefault"
 ## External Database Configuration
 ## All of these values are only used if `mariadb.enabled=false`
 ##
@@ -1766,6 +1852,41 @@ memcached:
   ## @param memcached.resources Set container requests and limits for different resources like CPU or memory
   ##
   resources: {}
+  ## Security contexts of the cache server. It runs as the user of its image
+  ## (dfly, 999), without capabilities. `fsGroup` lets that user write a new
+  ## volume where the storage applies the setting; data that an earlier
+  ## release wrote stays readable and writable for it.
+  ## @param memcached.podSecurityContext.enabled Enabled the pod's Security Context
+  ## @param memcached.podSecurityContext.fsGroupChangePolicy Set filesystem group change policy
+  ## @param memcached.podSecurityContext.fsGroup Set the pod's Security Context fsGroup
+  ## @param memcached.containerSecurityContext.enabled Enabled the container's Security Context
+  ## @param memcached.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in the container
+  ## @param memcached.containerSecurityContext.runAsUser Set the container's Security Context runAsUser
+  ## @param memcached.containerSecurityContext.runAsGroup Set the container's Security Context runAsGroup
+  ## @param memcached.containerSecurityContext.runAsNonRoot Set the container's Security Context runAsNonRoot
+  ## @param memcached.containerSecurityContext.privileged Set the container's Security Context privileged
+  ## @param memcached.containerSecurityContext.readOnlyRootFilesystem Set the container's Security Context readOnlyRootFilesystem
+  ## @param memcached.containerSecurityContext.allowPrivilegeEscalation Set the container's Security Context allowPrivilegeEscalation
+  ## @param memcached.containerSecurityContext.capabilities.drop List of capabilities to be dropped
+  ## @param memcached.containerSecurityContext.seccompProfile.type Set the container's Security Context seccomp profile
+  ##
+  podSecurityContext:
+    enabled: true
+    fsGroupChangePolicy: OnRootMismatch
+    fsGroup: 999
+  containerSecurityContext:
+    enabled: true
+    seLinuxOptions: {}
+    runAsUser: 999
+    runAsGroup: 999
+    runAsNonRoot: true
+    privileged: false
+    readOnlyRootFilesystem: false
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+    seccompProfile:
+      type: "RuntimeDefault"
 
 ## External Cache Configuration
 ## All of these values are only used if `memcached.enabled=false`

@@ -103,9 +103,15 @@ spec:
       {{- if .Values.tolerations }}
       tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
       {{- end }}
+      {{- if .Values.mariadb.primary.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.mariadb.primary.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       containers:
         - name: mariadb
           image: {{ .Values.mariadb.image }}
+          {{- if .Values.mariadb.primary.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.mariadb.primary.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
           env:
             - name: MARIADB_ROOT_PASSWORD
               valueFrom:

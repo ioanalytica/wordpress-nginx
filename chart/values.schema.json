@@ -904,7 +904,7 @@
             "integer",
             "string"
           ],
-          "default": 80
+          "default": 8080
         }
       }
     },
@@ -928,15 +928,15 @@
             "integer",
             "string"
           ],
-          "default": false
+          "default": true
         },
         "fsGroupChangePolicy": {
-          "description": "Set filesystem group change policy",
+          "description": "Set filesystem group change policy; `OnRootMismatch` changes the files only when the volume's top directory does not have the group yet",
           "type": [
             "string",
             "number"
           ],
-          "default": "Always"
+          "default": "OnRootMismatch"
         },
         "sysctls": {
           "description": "Set kernel settings using the sysctl interface",
@@ -957,12 +957,12 @@
           "default": []
         },
         "fsGroup": {
-          "description": "Set WordPress pod's Security Context fsGroup",
+          "description": "Set WordPress pod's Security Context fsGroup; 33 is the group of www-data, who owns WordPress' files",
           "type": [
             "integer",
             "string"
           ],
-          "default": 1001
+          "default": 33
         }
       }
     },
@@ -977,7 +977,7 @@
             "integer",
             "string"
           ],
-          "default": false
+          "default": true
         },
         "seLinuxOptions": {
           "description": "Set SELinux options in container",
@@ -992,12 +992,12 @@
           "default": {}
         },
         "runAsUser": {
-          "description": "Set containers' Security Context runAsUser; 0 is root, the image's default. Another user needs `runAsGroup: 0`",
+          "description": "Set containers' Security Context runAsUser; 33 is www-data. 0 is root, the image's own default; any other user needs `runAsGroup: 0`",
           "type": [
             "integer",
             "string"
           ],
-          "default": 0
+          "default": 33
         },
         "runAsGroup": {
           "description": "Set containers' Security Context runAsGroup; a user other than root needs 0",
@@ -1014,7 +1014,7 @@
             "integer",
             "string"
           ],
-          "default": false
+          "default": true
         },
         "privileged": {
           "description": "Set container's Security Context privileged",
@@ -1054,7 +1054,9 @@
                 "object",
                 "string"
               ],
-              "default": []
+              "default": [
+                "ALL"
+              ]
             }
           }
         },
@@ -2081,7 +2083,7 @@
                 "integer",
                 "string"
               ],
-              "default": false
+              "default": true
             },
             "seLinuxOptions": {
               "description": "Set SELinux options in the NGINX Exporter container",
@@ -2096,12 +2098,87 @@
               "default": {}
             },
             "runAsUser": {
-              "description": "Set NGINX Exporter container's Security Context runAsUser",
+              "description": "Set NGINX Exporter container's Security Context runAsUser; 1001 is the user of the exporter's image",
               "type": [
                 "integer",
                 "string"
               ],
               "default": 1001
+            },
+            "runAsGroup": {
+              "description": "Set NGINX Exporter container's Security Context runAsGroup",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "default": 1001
+            },
+            "runAsNonRoot": {
+              "description": "Set NGINX Exporter container's Security Context runAsNonRoot",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "privileged": {
+              "description": "Set NGINX Exporter container's Security Context privileged",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "readOnlyRootFilesystem": {
+              "description": "Set NGINX Exporter container's Security Context readOnlyRootFilesystem; the exporter writes no file",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "allowPrivilegeEscalation": {
+              "description": "Set NGINX Exporter container's Security Context allowPrivilegeEscalation",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "capabilities": {
+              "title": "Linux capabilities",
+              "type": "object",
+              "properties": {
+                "drop": {
+                  "description": "List of capabilities to be dropped from the NGINX Exporter container",
+                  "type": [
+                    "array",
+                    "object",
+                    "string"
+                  ],
+                  "default": [
+                    "ALL"
+                  ]
+                }
+              }
+            },
+            "seccompProfile": {
+              "title": "Seccomp profile",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "description": "Set NGINX Exporter container's Security Context seccomp profile",
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "RuntimeDefault"
+                }
+              }
             }
           }
         },
@@ -2484,6 +2561,108 @@
                 "number"
               ],
               "default": "IfNotPresent"
+            }
+          }
+        },
+        "containerSecurityContext": {
+          "title": "Sidecar container security context",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enabled the sidecar's Security Context",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "seLinuxOptions": {
+              "description": "Set SELinux options in the sidecar",
+              "type": [
+                "object",
+                "array",
+                "string",
+                "null"
+              ],
+              "maxItems": 0,
+              "maxLength": 0,
+              "default": {}
+            },
+            "runAsUser": {
+              "description": "Set the sidecar's Security Context runAsUser; 1000 is the user of its image, who owns an existing index",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "default": 1000
+            },
+            "runAsNonRoot": {
+              "description": "Set the sidecar's Security Context runAsNonRoot",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "privileged": {
+              "description": "Set the sidecar's Security Context privileged",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "readOnlyRootFilesystem": {
+              "description": "Set the sidecar's Security Context readOnlyRootFilesystem",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "allowPrivilegeEscalation": {
+              "description": "Set the sidecar's Security Context allowPrivilegeEscalation",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "capabilities": {
+              "title": "Linux capabilities",
+              "type": "object",
+              "properties": {
+                "drop": {
+                  "description": "List of capabilities to be dropped from the sidecar",
+                  "type": [
+                    "array",
+                    "object",
+                    "string"
+                  ],
+                  "default": [
+                    "ALL"
+                  ]
+                }
+              }
+            },
+            "seccompProfile": {
+              "title": "Seccomp profile",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "description": "Set the sidecar's Security Context seccomp profile",
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "RuntimeDefault"
+                }
+              }
             }
           }
         },
@@ -3086,6 +3265,147 @@
               "maxItems": 0,
               "maxLength": 0,
               "default": {}
+            },
+            "podSecurityContext": {
+              "title": "MariaDB pod security context",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Enabled the pod's Security Context",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": true
+                },
+                "fsGroupChangePolicy": {
+                  "description": "Set filesystem group change policy",
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "OnRootMismatch"
+                },
+                "fsGroup": {
+                  "description": "Set the pod's Security Context fsGroup",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "default": 999
+                }
+              }
+            },
+            "containerSecurityContext": {
+              "title": "MariaDB container security context",
+              "type": "object",
+              "properties": {
+                "enabled": {
+                  "description": "Enabled the container's Security Context",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": true
+                },
+                "seLinuxOptions": {
+                  "description": "Set SELinux options in the container",
+                  "type": [
+                    "object",
+                    "array",
+                    "string",
+                    "null"
+                  ],
+                  "maxItems": 0,
+                  "maxLength": 0,
+                  "default": {}
+                },
+                "runAsUser": {
+                  "description": "Set the container's Security Context runAsUser",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "default": 999
+                },
+                "runAsGroup": {
+                  "description": "Set the container's Security Context runAsGroup",
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "default": 999
+                },
+                "runAsNonRoot": {
+                  "description": "Set the container's Security Context runAsNonRoot",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": true
+                },
+                "privileged": {
+                  "description": "Set the container's Security Context privileged",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": false
+                },
+                "readOnlyRootFilesystem": {
+                  "description": "Set the container's Security Context readOnlyRootFilesystem",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": false
+                },
+                "allowPrivilegeEscalation": {
+                  "description": "Set the container's Security Context allowPrivilegeEscalation",
+                  "type": [
+                    "boolean",
+                    "integer",
+                    "string"
+                  ],
+                  "default": false
+                },
+                "capabilities": {
+                  "title": "Linux capabilities",
+                  "type": "object",
+                  "properties": {
+                    "drop": {
+                      "description": "List of capabilities to be dropped",
+                      "type": [
+                        "array",
+                        "object",
+                        "string"
+                      ],
+                      "default": [
+                        "ALL"
+                      ]
+                    }
+                  }
+                },
+                "seccompProfile": {
+                  "title": "Seccomp profile",
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "description": "Set the container's Security Context seccomp profile",
+                      "type": [
+                        "string",
+                        "number"
+                      ],
+                      "default": "RuntimeDefault"
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -3247,6 +3567,147 @@
           "maxItems": 0,
           "maxLength": 0,
           "default": {}
+        },
+        "podSecurityContext": {
+          "title": "Cache pod security context",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enabled the pod's Security Context",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "fsGroupChangePolicy": {
+              "description": "Set filesystem group change policy",
+              "type": [
+                "string",
+                "number"
+              ],
+              "default": "OnRootMismatch"
+            },
+            "fsGroup": {
+              "description": "Set the pod's Security Context fsGroup",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "default": 999
+            }
+          }
+        },
+        "containerSecurityContext": {
+          "title": "Cache container security context",
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "description": "Enabled the container's Security Context",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "seLinuxOptions": {
+              "description": "Set SELinux options in the container",
+              "type": [
+                "object",
+                "array",
+                "string",
+                "null"
+              ],
+              "maxItems": 0,
+              "maxLength": 0,
+              "default": {}
+            },
+            "runAsUser": {
+              "description": "Set the container's Security Context runAsUser",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "default": 999
+            },
+            "runAsGroup": {
+              "description": "Set the container's Security Context runAsGroup",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "default": 999
+            },
+            "runAsNonRoot": {
+              "description": "Set the container's Security Context runAsNonRoot",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": true
+            },
+            "privileged": {
+              "description": "Set the container's Security Context privileged",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "readOnlyRootFilesystem": {
+              "description": "Set the container's Security Context readOnlyRootFilesystem",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "allowPrivilegeEscalation": {
+              "description": "Set the container's Security Context allowPrivilegeEscalation",
+              "type": [
+                "boolean",
+                "integer",
+                "string"
+              ],
+              "default": false
+            },
+            "capabilities": {
+              "title": "Linux capabilities",
+              "type": "object",
+              "properties": {
+                "drop": {
+                  "description": "List of capabilities to be dropped",
+                  "type": [
+                    "array",
+                    "object",
+                    "string"
+                  ],
+                  "default": [
+                    "ALL"
+                  ]
+                }
+              }
+            },
+            "seccompProfile": {
+              "title": "Seccomp profile",
+              "type": "object",
+              "properties": {
+                "type": {
+                  "description": "Set the container's Security Context seccomp profile",
+                  "type": [
+                    "string",
+                    "number"
+                  ],
+                  "default": "RuntimeDefault"
+                }
+              }
+            }
+          }
         }
       }
     },

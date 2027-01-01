@@ -3,9 +3,12 @@
 # cluster and every shell block of the page, in the page's order, with the
 # values file of this checkout in place of its raw URL. Where the page shows
 # the output of a block, the run compares it; where the page sends the reader
-# to a browser, the run signs in with curl and uploads a file. Before the
-# clean-up it installs a second release whose database is away at the first
-# start, and expects WordPress to wait for it and to install itself then.
+# to a browser, the run signs in with curl and uploads a file. The page's
+# values switch on what the chart bundles, the database and the cache server
+# included, so a bundled service that does not start fails the run. Before
+# the clean-up it installs a second release whose database is away at the
+# first start, and expects WordPress to wait for it and to install itself
+# then.
 #
 #   tests/try-locally/run.sh                      # the latest release, as the page installs it
 #   tests/try-locally/run.sh ./chart              # the chart of this checkout
@@ -362,7 +365,7 @@ stored="$(sed -n 's/.*"url":"\([^"]*upload-check[^"]*\.txt\)".*/\1/p' <<<"$answe
   || fail "the uploaded file is not served at $stored"
 echo "ok:   $user uploads a file, and the site serves it"
 out="$(page_out "## 3. " 3)"
-same_as_page "the two plugins are installed and active" "## 3. " 2 "$out"
+same_as_page "the three plugins are installed and active" "## 3. " 2 "$out"
 
 # 4. Search
 out="$(page_out "## 4. " 1)"
@@ -456,6 +459,42 @@ done
 echo "ok:   the running watcher reports the PHP file on its own"
 out="$(page_out "## 6. " 4)"
 same_as_page "without the files the scan is clean again" "## 6. " 4 "$out"
+
+# 7. The cache. Every request so far went through W3 Total Cache, which the
+# chart pointed at the bundled cache server and gave the server's password.
+out="$(page_out "## 7. " 1)"
+echo "$out"
+expect "the cache server holds keys" '^[1-9][0-9]*$' "$(sed -n 1p <<<"$out")"
+expect "without its password the cache server answers with a refusal" '^NOAUTH ' "$(sed -n 2p <<<"$out")"
+# The keys are WordPress's, written now: emptied, the server has keys again
+# after one request to the site. The page does not show this.
+cache="deployment/$PAGE_RELEASE-wordpress-nginx-cache"
+cache_pw="$(kubectl -n "$PAGE_NAMESPACE" get secret "$PAGE_RELEASE-wordpress-nginx" -o jsonpath='{.data.cache-password}' | base64 -d)"
+[ -n "$cache_pw" ] || fail "the release's Secret holds no cache password"
+# cache_cli ARGS... - redis-cli in the cache server's container, with its password.
+cache_cli() { kubectl -n "$PAGE_NAMESPACE" exec "$cache" -- redis-cli --no-auth-warning -a "$cache_pw" "$@"; }
+[ "$(cache_cli flushall)" = OK ] || fail "the cache server does not empty itself"
+[ "$(cache_cli dbsize)" = 0 ] || fail "the emptied cache server still holds keys"
+curl -fsS --max-time 30 -o /dev/null "$SITE/"
+deadline=$((SECONDS + 30))
+until keys="$(cache_cli dbsize)" && [ "${keys:-0}" -gt 0 ] 2>/dev/null; do
+  [ "$SECONDS" -lt "$deadline" ] || fail "a request to the site leaves no key in the emptied cache server"
+  sleep 2
+done
+echo "ok:   a request to the site writes $keys key(s) to the emptied cache server"
+# The page cache alone would pass the checks above. The object cache and the
+# database cache work through drop-ins in wp-content, which W3 Total Cache
+# has to have put there by the end of the first start.
+for dropin in advanced-cache.php object-cache.php db.php; do
+  kubectl -n "$PAGE_NAMESPACE" exec "deployment/$PAGE_RELEASE-wordpress-nginx" -c wordpress -- \
+    test -s "/var/www/html/wp-content/$dropin" \
+    || fail "wp-content has no $dropin: that cache is enabled and does nothing"
+done
+echo "ok:   the page, object and database caches have their drop-ins after the first start"
+restarts="$(kubectl -n "$PAGE_NAMESPACE" get pods -l "app.kubernetes.io/name=wordpress-nginx-cache,app.kubernetes.io/instance=$PAGE_RELEASE" \
+  -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}')"
+[ "$restarts" = 0 ] || fail "the cache server's container was started ${restarts:-?} more time(s)"
+echo "ok:   the cache server ran through without a restart"
 
 # Beyond the page: the same chart, started while its database is away.
 late_database

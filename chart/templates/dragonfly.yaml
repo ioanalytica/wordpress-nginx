@@ -83,15 +83,23 @@ spec:
       {{- if .Values.tolerations }}
       tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
       {{- end }}
+      {{- if .Values.memcached.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.memcached.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       containers:
         - name: dragonfly
           image: {{ .Values.memcached.image }}
+          {{- if .Values.memcached.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.memcached.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
           command:
             - dragonfly
-            - --requirepass=$(DFLY_PASSWORD)
+            - --requirepass=$(CACHE_PASSWORD)
             - --memcached_port=11211
           env:
-            - name: DFLY_PASSWORD
+            # Not a name that starts with DFLY_: Dragonfly reads every such
+            # variable as one of its flags and stops at one it does not know.
+            - name: CACHE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ include "wordpress.secretName" . }}
@@ -103,6 +111,17 @@ spec:
             - name: memcached
               containerPort: 11211
               protocol: TCP
+          # Without these the pod counts as ready the moment the container
+          # exists, whether or not the server came up.
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 15
+            periodSeconds: 20
           volumeMounts:
             - name: cache-data
               mountPath: /data

@@ -238,6 +238,16 @@ data:
     # keys this site uses from now on.
     wp total-cache option set common.instance_id {{ include "wordpress.w3tcInstanceId" . }} --type=integer
 
+    # NGINX in the image compresses already (gzip and Brotli). With its own
+    # HTTP compression on, its default, W3TC writes "gzip on;" into the
+    # plugin-managed nginx.conf, next to the image's own: NGINX reads that as
+    # a duplicate directive and does not start. Switched off before
+    # fix_environment writes the rules.
+    for kind in cssjs html other; do
+      wp total-cache option set "browsercache.$kind.compression" false --type=boolean
+      wp total-cache option set "browsercache.$kind.brotli" false --type=boolean
+    done
+
     wp total-cache fix_environment
 
     wp total-cache option set dbcache.engine {{ $cacheType }} --type=string
@@ -263,6 +273,13 @@ data:
       wp total-cache option set objectcache.{{ $cacheType }}.password "$WORDPRESS_CACHE_PASSWORD" --type=string
       wp total-cache option set pgcache.{{ $cacheType }}.password "$WORDPRESS_CACHE_PASSWORD" --type=string
     fi
+
+    # Once more, now that the caches are enabled: this is what puts the
+    # object cache's and the database cache's drop-ins into wp-content
+    # (object-cache.php, db.php). The call above ran before W3TC knew of
+    # them, so a first start left both caches enabled and without effect
+    # until the container started a second time.
+    wp total-cache fix_environment
 
     wp total-cache flush all
 

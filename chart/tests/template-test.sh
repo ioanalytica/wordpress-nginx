@@ -983,12 +983,12 @@ policy_admits() {
         FAILURES=$((FAILURES + 1))
     fi
 }
-policy_admits "extra container ports are admitted, with their protocol" "80/- 9090/- 5353/UDP" "${EXTRA_PORT[@]}"
+policy_admits "extra container ports are admitted, with their protocol" "8080/- 9090/- 5353/UDP" "${EXTRA_PORT[@]}"
 # The Deployment renders the value through the template engine, so text is a
 # form of it; the policy has to read the same entries.
-policy_admits "extra container ports given as template text"            "80/- 9091/-" \
+policy_admits "extra container ports given as template text"            "8080/- 9091/-" \
         --set-string $'extraContainerPorts=- name: status\n  containerPort: {{ add 9000 91 }}'
-policy_admits "no extra container ports"                                "80/-"
+policy_admits "no extra container ports"                                "8080/-"
 check  "extra container ports"                   "${EXTRA_PORT[@]}"
 check  "extra container ports as template text"  --set-string $'extraContainerPorts=- name: status\n  containerPort: {{ add 9000 91 }}'
 
@@ -1052,50 +1052,84 @@ expect "no variable for wordpressSkipInstall"    absent  'WORDPRESS_SKIP_BOOTSTR
 # check it printed a check mark for every name.
 expect "init script checks no environment"       absent  'Checking environment for required settings'
 
-echo "=== Security contexts render what the image starts with"
-# The image has to start as root, with a writable root filesystem and the
-# runtime's default capabilities; the init container sets file owners. The
-# defaults of containerSecurityContext must therefore be a context the pod
-# starts with, so that enabled=true alone is usable. What starts was tried on
+echo "=== By default no container runs as root or has a capability"
+# Every container of every workload the chart can render runs as a user that
+# is not root, without privilege escalation and capabilities, with the
+# runtime's seccomp profile: what the Pod Security Standard "restricted"
+# asks. The WordPress container and the init container run as www-data with
+# group 0, which is what the image starts with when it is not root, and the
+# pod's fsGroup lets that user write a new volume. What starts was tried on
 # a cluster; this pins the defaults to it.
-security_contexts=$(helm template tst "$CHART" --set containerSecurityContext.enabled=true \
-        --set podSecurityContext.enabled=true 2>&1 | python3 -c '
+ALL_WORKLOADS=(--set metrics.enabled=true --set idx.enabled=true --set fim.enabled=true --set memcached.enabled=true)
+security_contexts=$(helm template tst "$CHART" "${ALL_WORKLOADS[@]}" 2>&1 | python3 -c '
 import json, sys, yaml
-want = {"seLinuxOptions": {}, "runAsUser": 0, "runAsGroup": 0, "runAsNonRoot": False, "privileged": False,
+want = {"seLinuxOptions": {}, "runAsUser": 33, "runAsGroup": 0, "runAsNonRoot": True, "privileged": False,
         "readOnlyRootFilesystem": False, "allowPrivilegeEscalation": False,
-        "capabilities": {"drop": []}, "seccompProfile": {"type": "RuntimeDefault"}}
-problems = []
+        "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}}
+fs_groups = {"tst-wordpress-nginx": 33, "tst-wordpress-nginx-mariadb": 999, "tst-wordpress-nginx-cache": 999}
+users = {"metrics": 1001, "idx": 1000, "mariadb": 999, "dragonfly": 999, "fim": 33}
+problems, seen = [], set()
 for d in yaml.safe_load_all(sys.stdin):
-    if not d or d.get("kind") != "Deployment" or d["metadata"]["name"] != "tst-wordpress-nginx":
+    if not d or d.get("kind") not in ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob"):
         continue
+    name = d["metadata"]["name"]
     spec = d["spec"]["template"]["spec"]
-    if (spec.get("securityContext") or {}).get("fsGroup") != 1001:
-        problems.append("pod securityContext has no fsGroup 1001")
-    containers = {c["name"]: c for c in spec["initContainers"] + spec["containers"]}
-    for name in ("prepare-base-dir", "wordpress"):
-        got = containers[name].get("securityContext")
-        if got != want:
-            problems.append(name + ": " + json.dumps(got, sort_keys=True))
-    break
-else:
-    problems.append("no WordPress Deployment rendered")
+    if name in fs_groups:
+        pod = spec.get("securityContext") or {}
+        if pod.get("fsGroup") != fs_groups[name] or pod.get("fsGroupChangePolicy") != "OnRootMismatch":
+            problems.append("%s: pod context %s" % (name, json.dumps(pod, sort_keys=True)))
+    for c in spec.get("initContainers", []) + spec["containers"]:
+        seen.add(c["name"])
+        ctx = c.get("securityContext") or {}
+        if not (ctx.get("runAsNonRoot") is True and ctx.get("allowPrivilegeEscalation") is False
+                and (ctx.get("capabilities") or {}).get("drop") == ["ALL"]
+                and (ctx.get("seccompProfile") or {}).get("type") == "RuntimeDefault"
+                and ctx.get("runAsUser") not in (None, 0)):
+            problems.append("%s/%s is not restricted: %s" % (name, c["name"], json.dumps(ctx, sort_keys=True)))
+        if c["name"] in ("prepare-base-dir", "wordpress") and ctx != want:
+            problems.append("%s: %s" % (c["name"], json.dumps(ctx, sort_keys=True)))
+        if c["name"] in users and ctx.get("runAsUser") != users[c["name"]]:
+            problems.append("%s runs as %s" % (c["name"], ctx.get("runAsUser")))
+missing = {"prepare-base-dir", "wordpress", "metrics", "idx", "fim", "mariadb", "dragonfly"} - seen
+if missing:
+    problems.append("not rendered: " + ", ".join(sorted(missing)))
 print("; ".join(problems))
 ' 2>&1) || security_contexts="render failed"
 if [ -z "$security_contexts" ]; then
-    echo "ok:   enabled contexts keep root, a writable root filesystem and the default capabilities"
+    echo "ok:   every container of every workload meets the restricted standard, as the user of its image"
 else
-    echo "FAIL: security contexts differ from what the image starts with — $security_contexts"
+    echo "FAIL: the default security contexts — $security_contexts"
     FAILURES=$((FAILURES + 1))
 fi
-expect "off by default"                          absent  "securityContext:" --show-only templates/deployment.yaml
-check  "security contexts enabled"               --set containerSecurityContext.enabled=true --set podSecurityContext.enabled=true
+# Each context has its switch, and with all of them off the chart sets none:
+# the containers then start as their images do, WordPress as root.
+ROOT=(--set containerSecurityContext.enabled=false)
+expect "no context on the WordPress pod with its switches off" absent "securityContext:" --show-only templates/deployment.yaml \
+        "${ROOT[@]}" --set podSecurityContext.enabled=false
+expect "none on MariaDB with its switches off"   absent  "securityContext:" --show-only templates/mariadb.yaml \
+        --set mariadb.primary.containerSecurityContext.enabled=false --set mariadb.primary.podSecurityContext.enabled=false
+expect "none on the cache with its switches off" absent  "securityContext:" --show-only templates/dragonfly.yaml --set memcached.enabled=true \
+        --set memcached.containerSecurityContext.enabled=false --set memcached.podSecurityContext.enabled=false
+# Dragonfly takes every variable named DFLY_... for one of its flags and
+# does not start with one it does not know, so the password's variable has
+# another name.
+expect "the cache gets no variable Dragonfly reads as a flag" absent "name: DFLY_" --show-only templates/dragonfly.yaml --set memcached.enabled=true
+expect "the cache reports whether it takes connections" present 'readinessProbe:' --show-only templates/dragonfly.yaml --set memcached.enabled=true
+expect "its password reaches the flag by another name" present '--requirepass=$(CACHE_PASSWORD)' --show-only templates/dragonfly.yaml --set memcached.enabled=true
+check  "the default security contexts"           "${ALL_WORKLOADS[@]}"
+check  "no security context at all"              "${ROOT[@]}" --set podSecurityContext.enabled=false
+# Root with a context: the user, and the capabilities the image needs as root.
+ROOT_CONTEXT=(--set containerSecurityContext.runAsUser=0 --set containerSecurityContext.runAsNonRoot=false
+              --set-json 'containerSecurityContext.capabilities.drop=[]')
+check  "root with a security context"            "${ROOT_CONTEXT[@]}"
 
 echo "=== Without root: the port, the init container and the search sidecar follow"
-# The image runs as root by default and as any user of group 0 instead. The
-# values that ask for that are the container security context's own; what
-# the chart adds is the port NGINX listens on, an init container that gives
-# no file away, and group 0 for the search sidecar, which cannot be given
-# its index directory then. Towards the cluster nothing moves: the Service
+# The image runs as any user of group 0, and the chart's defaults ask for
+# that: the values are the container security context's own. What the chart
+# adds is the port NGINX listens on, an init container that gives no file
+# away, and group 0 for the search sidecar, which cannot be given its index
+# directory then. NONROOT spells the defaults out, for the cases that change
+# one of them. Towards the cluster nothing moves: the Service
 # and the probes reach the container by the port's name.
 NONROOT=(--set containerSecurityContext.enabled=true --set containerSecurityContext.runAsUser=33
          --set containerSecurityContext.runAsNonRoot=true
@@ -1142,8 +1176,8 @@ nonroot_says() {
         else echo "FAIL: $desc — expected '$line', the pod has:"; sed 's/^/      /' <<<"$out"; FAILURES=$((FAILURES + 1)); fi
     fi
 }
-nonroot_says "NGINX is told the default port"                    present "SERVER_HTTP_PORT=80"
-nonroot_says "NGINX is told the port of containerPorts.http"     present "SERVER_HTTP_PORT=8080"          "${NONROOT[@]}"
+nonroot_says "NGINX is told the default port"                    present "SERVER_HTTP_PORT=8080"
+nonroot_says "NGINX is told the port of containerPorts.http"     present "SERVER_HTTP_PORT=9080"          "${NONROOT[@]}" --set containerPorts.http=9080
 # A release may set the variable itself through extraEnvVars. That entry
 # stays the only one: a server-side apply refuses two variables of one name.
 OWN_PORT=(--set-json 'extraEnvVars=[{"name":"SERVER_HTTP_PORT","value":"9090"}]')
@@ -1156,11 +1190,16 @@ nonroot_says "the readiness probe asks by name"                  present "readin
 nonroot_says "the liveness probe asks by name"                   present "livenessProbe asks the port http" "${NONROOT[@]}"
 nonroot_says "WordPress runs as the user, with group 0"          present "wordpress runs as 33:0"         "${NONROOT[@]}"
 nonroot_says "so does the init container"                        present "prepare-base-dir runs as 33:0"  "${NONROOT[@]}"
-nonroot_says "the search sidecar keeps its user and gets group 0" present "idx runs as -:0"               "${NONROOT[@]}" --set idx.enabled=true
-nonroot_says "and nothing else in its context"                   present "idx context: runAsGroup"        "${NONROOT[@]}" --set idx.enabled=true
-nonroot_says "with root the sidecar has no context"              present "idx runs as -:-"                --set idx.enabled=true
-nonroot_says "nor with the context enabled as it is"             present "idx runs as -:-"                --set idx.enabled=true \
-        --set containerSecurityContext.enabled=true
+nonroot_says "the search sidecar keeps its user and gets group 0" present "idx runs as 1000:0"            "${NONROOT[@]}" --set idx.enabled=true
+nonroot_says "next to the rest of its own context"               present \
+        "idx context: allowPrivilegeEscalation,capabilities,privileged,readOnlyRootFilesystem,runAsGroup,runAsNonRoot,runAsUser,seLinuxOptions,seccompProfile" \
+        "${NONROOT[@]}" --set idx.enabled=true
+nonroot_says "it gets the group with its own context off, too"   present "idx context: runAsGroup"        "${NONROOT[@]}" --set idx.enabled=true \
+        --set idx.containerSecurityContext.enabled=false
+nonroot_says "with root the sidecar keeps the group of its image" present "idx runs as 1000:-"            "${ROOT[@]}" --set idx.enabled=true
+nonroot_says "also with root in a security context"              present "idx runs as 1000:-"             "${ROOT_CONTEXT[@]}" --set idx.enabled=true
+nonroot_says "and has no context with root and its own off"      present "idx runs as -:-"                "${ROOT[@]}" --set idx.enabled=true \
+        --set idx.containerSecurityContext.enabled=false
 policy_admits "the NetworkPolicy admits the port NGINX listens on" "8080/-" "${NONROOT[@]}"
 expect "the exporter asks NGINX on that port"    present 'http://127.0.0.1:8080/status' "${NONROOT[@]}" --set metrics.enabled=true
 # The init container's script decides by the user it runs as, not by the
@@ -1201,12 +1240,14 @@ nonroot_refuses "dropped capabilities with privilege escalation"    'containerSe
 nonroot_refuses "a dropped CHOWN alone with privilege escalation"   'containerSecurityContext.allowPrivilegeEscalation set to false' \
         --set containerSecurityContext.enabled=true --set containerSecurityContext.runAsUser=33 \
         --set-json 'containerSecurityContext.capabilities.drop=["chown"]' --set containerSecurityContext.allowPrivilegeEscalation=true
-# Root is not held to either: its defaults render, and so does a context
-# that is not enabled, whatever its values say.
-check  "root with another group"                 --set containerSecurityContext.enabled=true --set containerSecurityContext.runAsGroup=33
-check  "a context that is not enabled"           --set containerSecurityContext.runAsUser=33 --set containerSecurityContext.runAsGroup=33
-check  "privilege escalation with the default capabilities" --set containerSecurityContext.enabled=true \
-        --set containerSecurityContext.runAsUser=33 --set containerSecurityContext.allowPrivilegeEscalation=true
+# Root is not held to either: it renders with another group, and so does a
+# context that is not enabled, whatever its values say. Privilege escalation
+# is refused only next to a dropped capability.
+check  "root with another group"                 "${ROOT_CONTEXT[@]}" --set containerSecurityContext.runAsGroup=33
+check  "a context that is not enabled"           "${ROOT[@]}" --set containerSecurityContext.runAsGroup=33 \
+        --set containerSecurityContext.allowPrivilegeEscalation=true
+check  "privilege escalation with no capability dropped" --set containerSecurityContext.allowPrivilegeEscalation=true \
+        --set-json 'containerSecurityContext.capabilities.drop=[]'
 
 echo "=== The notes after an install fit any cluster"
 # `helm template` does not print NOTES.txt; a client-side dry run of the
@@ -1319,7 +1360,7 @@ service:
     https: "30443"
 VALUES
 SAME_SECRETS=(--set wordpressPassword=pw --set mariadb.auth.password=pw --set mariadb.auth.rootPassword=pw)
-WITHOUT_HTTPS_VALUES=(--set service.type=NodePort --set-string service.nodePorts.http=30080)
+WITHOUT_HTTPS_VALUES=(--set service.type=NodePort --set-string service.nodePorts.http=30080 --set containerPorts.http=80)
 check         "a values file that still sets the HTTPS values renders" -f "$OLD_HTTPS_VALUES"
 no_https_port "a values file that still sets the HTTPS values"         -f "$OLD_HTTPS_VALUES"
 if with_old="$(helm template tst "$CHART" "${SAME_SECRETS[@]}" -f "$OLD_HTTPS_VALUES" 2>&1)" \
@@ -1369,7 +1410,7 @@ probe_refuses "a startup probe on port 443"              --set startupProbe.enab
         --set startupProbe.httpGet.scheme=HTTPS
 probe_refuses "a liveness probe on port 443, as text"    --set-string livenessProbe.tcpSocket.port=443
 probe_refuses "TLS asked of the HTTP port"               --set readinessProbe.httpGet.scheme=HTTPS
-probe_refuses "TLS asked of the HTTP port by its number" --set readinessProbe.httpGet.scheme=https --set readinessProbe.httpGet.port=80
+probe_refuses "TLS asked of the HTTP port by its number" --set readinessProbe.httpGet.scheme=https --set readinessProbe.httpGet.port=8080
 check  "the earlier default probe with wordpressScheme http" \
         --set-string 'readinessProbe.httpGet.port=\{\{ .Values.wordpressScheme \}\}' \
         --set-string 'readinessProbe.httpGet.scheme=\{\{ .Values.wordpressScheme | upper \}\}'
@@ -1535,6 +1576,15 @@ if [ -f "$K3D" ]; then
     expect "k3d: the Ingress is for localhost"          present '- host: "localhost"' -f "$K3D"
     expect "k3d: the Ingress routes /idx to the sidecar" present 'path: /idx' -f "$K3D"
     expect "k3d: the watcher runs in a pod of its own"  present 'name: tst-wordpress-nginx-fim' -f "$K3D"
+    expect "k3d: the bundled cache server is deployed"  present 'name: tst-wordpress-nginx-cache' -f "$K3D"
+    expect "k3d: the chart configures the cache plugin" present 'wp total-cache option set objectcache.enabled true' -f "$K3D"
+    expect "k3d: the cache plugin is installed"         present 'w3-total-cache' -f "$K3D"
+    # Twice: before the caches are configured, and after they are enabled,
+    # which is the call that installs their drop-ins.
+    K3D_FIX="$(helm template tst "$CHART" -f "$K3D" --show-only templates/postinit-configmap.yaml 2>/dev/null | grep -c '^ *wp total-cache fix_environment$' || true)"
+    if [ "$K3D_FIX" = 2 ]; then echo "ok:   k3d: the cache plugin fixes its environment before and after the caches are enabled"
+    else echo "FAIL: k3d: wp total-cache fix_environment is called $K3D_FIX time(s), not before and after the caches are enabled"; FAILURES=$((FAILURES + 1)); fi
+    expect "k3d: the cache plugin leaves compression to NGINX" present 'wp total-cache option set "browsercache.$kind.compression" false' -f "$K3D"
     expect "k3d: the watcher accepts Hello Dolly"       present '"hello.php"' -f "$K3D"
     expect "k3d: the reindex key comes from the command line" present 'idx-reindex-api-key: "dGVzdA=="' -f "$K3D" \
             --set idx.reindexApiKey=test

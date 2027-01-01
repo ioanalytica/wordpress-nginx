@@ -205,6 +205,14 @@ The chart can deploy an internal [Dragonfly](https://www.dragonflydb.io/) instan
 > drop-ins. To install and activate W3TC declaratively, list it in
 > `wordpressPreinstallPlugins`.
 
+> **HTTP compression stays with NGINX.** The image compresses with gzip and
+> Brotli. W3 Total Cache, with its own compression on, writes `gzip on;`
+> into its NGINX rules, and NGINX does not start with the directive given
+> twice. The cache configuration script therefore switches the plugin's
+> compression off on every start. A site that runs W3 Total Cache without
+> `wordpressConfigureCache` switches it off under Performance > Browser
+> Cache.
+
 > **Every release gets its own cache key space.** W3 Total Cache prefixes
 > its keys with an instance id it stores in wp-content, so a site copied
 > from another one would share keys with its original on the same cache
@@ -1070,91 +1078,113 @@ When using multiple replicas, ensure the PVC access mode supports `ReadWriteMany
 
 <!-- #region security-context -->
 
-```yaml
-podSecurityContext:
-  enabled: true     # fsGroup 1001
+No container of a release runs as root, and none has a capability. Every
+container runs as a user of its own, without privilege escalation, with all
+capabilities dropped and the runtime's default seccomp profile, so a
+namespace that enforces the `restricted` Pod Security Standard admits every
+pod as it is.
 
-containerSecurityContext:
-  enabled: true     # no privilege escalation, seccomp profile RuntimeDefault
-```
+| Container | User and group | Values |
+|---|---|---|
+| WordPress, and the init container that prepares the volume | 33 (www-data), group 0 | `containerSecurityContext`, `podSecurityContext` (`fsGroup: 33`) |
+| Search sidecar | 1000, with group 0 next to WordPress without root | `idx.containerSecurityContext` |
+| Metrics exporter | 1001 | `metrics.containerSecurityContext` |
+| File-integrity watcher | 33 | `fim.containerSecurityContext` |
+| Bundled MariaDB | 999 (mysql) | `mariadb.primary.containerSecurityContext`, `mariadb.primary.podSecurityContext` (`fsGroup: 999`) |
+| Cache server | 999 (dfly) | `memcached.containerSecurityContext`, `memcached.podSecurityContext` (`fsGroup: 999`) |
 
-The image starts as root by default and writes to the root filesystem while
-starting, and the init container sets the owner of the files it creates on
-the volume. `containerSecurityContext` therefore keeps `runAsUser: 0`, a
-writable root filesystem and the container runtime's default capabilities.
-What `enabled: true` adds is `allowPrivilegeEscalation: false`,
-`privileged: false` and the `RuntimeDefault` seccomp profile, for the
-WordPress container and the init container alike.
+Each context has its `enabled` switch, and each user is the one of the
+container's image, who owns what an earlier release wrote.
 
-With `readOnlyRootFilesystem: true` the pod does not start, and as root it
-does not get ready with all capabilities dropped either.
+What this means for the WordPress container:
 
-#### Running without root
-
-The WordPress container and the init container also run as a user that is
-not root, as long as that user has group 0. Root stays the default; this is
-for a cluster that admits no root containers, such as OpenShift with its
-default security context constraints.
-
-```yaml
-containerPorts:
-  http: 8080            # NGINX listens there
-
-containerSecurityContext:
-  enabled: true
-  runAsUser: 33         # www-data, who owns the files of an existing installation
-  runAsGroup: 0         # the image writes its settings as a member of group 0
-  runAsNonRoot: true
-  capabilities:
-    drop: ["ALL"]
-```
-
-What changes with it:
-
-* **No process of the two containers is root, and none has a capability.**
-  NGINX, PHP-FPM and the init system run as the one user. Both containers
-  pass the `restricted` Pod Security Standard. The search sidecar keeps its
-  own user and gets group 0, to write its index directory; it, the metrics
-  exporter and the bundled MariaDB do not set what `restricted` asks for, so
-  a namespace that enforces that standard does not admit them yet.
 * **The port.** A user without capabilities binds a port below 1024 only
   where the container runtime allows it, so NGINX listens on
-  `containerPorts.http`, here 8080. The Service, the Ingress and the probes
-  reach the container by the port's name and stay as they are.
-* **The volume of an existing installation** belongs to www-data, user 33.
-  With `runAsUser: 33` the pod takes it over as it is, and the way back to
-  root needs nothing either.
-* **Another user**, such as the one OpenShift picks from the project's
-  range, starts on a new volume whose top directory it can write:
-  `podSecurityContext` with its `fsGroup` sees to that where the storage
-  applies it, which NFS and hostPath volumes do not. The files of an
-  existing installation have to be writable for group 0 first, and what
-  that user creates stays its own when the release goes back to root.
+  `containerPorts.http`, 8080 by default. The Service, the Ingress and the
+  probes reach the container by the port's name and stay as they are, and
+  the chart's NetworkPolicy admits the port. A NetworkPolicy of your own
+  that names port 80 of the pod has to admit 8080 instead.
+* **The image runs as any user that has group 0.** NGINX, PHP-FPM and the
+  init system run as the one user, and the start writes its settings to
+  paths the image leaves writable for that group. The root filesystem
+  therefore stays writable: with `readOnlyRootFilesystem: true` the pod does
+  not start.
+* **The volume of an existing installation** belongs to www-data, user 33,
+  whoever the containers ran as. The pod takes it over as it is.
+* **A new volume** has to be writable for the user. `podSecurityContext`
+  with `fsGroup: 33` sees to that where the storage applies the setting, as
+  block storage and emptyDir do; NFS and hostPath volumes do not, so there
+  the storage has to hand out a directory the user can write. A `local`
+  volume takes the group at its first mount only: enable the file-integrity
+  watcher there after the first start, or it may mount the volume first.
   Where the volume is not writable, the init container stops with a
   message, and the WordPress container names in its log what will fail.
+* **Another user**, such as the one OpenShift picks from the project's
+  range, needs `runAsGroup: 0` as well and starts on a new volume under the
+  same condition. The files of an existing installation have to be writable
+  for group 0 first.
 * **Two settings fail the render**, because the container would stop while
-  it starts: a `runAsGroup` other than 0, and dropped capabilities while
-  `allowPrivilegeEscalation` is `true`.
+  it starts: a `runAsGroup` other than 0 next to a user that is not root,
+  and dropped capabilities while `allowPrivilegeEscalation` is `true`.
 
-What it costs: as root, the container keeps PHP apart from the server.
-NGINX and PHP-FPM start as root and run PHP as www-data, which can neither
-write the NGINX configuration and the PHP settings nor signal NGINX. Without
-root every process is the same user, and that user writes those files while
-the container starts. Code that runs in PHP can then change what the
+What it costs: without root every process of the container is the same
+user, and that user writes the NGINX configuration and the PHP settings
+while the container starts. Code that runs in PHP can then change what the
 PHP execution allowlist, the REST API hardening
 and the denied paths say, and have NGINX read it again. Such a change lasts
 until the container restarts, and the file-integrity watcher does not see
 it: it reads the volume, not the container's own filesystem. It takes code
 execution in PHP to make it, so it opens no way in; it removes a barrier
-behind the first one. Where root containers are allowed, the default with
-`enabled: true` is the stricter choice inside the container, and running
-without root the stricter one towards the node.
+behind the first one. Running as root keeps that barrier and gives the
+container root and its capabilities in exchange: the stricter choice inside
+the container, where the default is the stricter one towards the node.
+
+#### Running as root
+
+The image itself starts as root when nothing says otherwise: NGINX and
+PHP-FPM start as root and run PHP as www-data, which can neither write the
+NGINX configuration and the PHP settings nor signal NGINX, and the init
+container sets the owner of the files it creates on the volume.
+
+```yaml
+containerSecurityContext:
+  enabled: false        # no security context: the containers start as the image does
+```
+
+Or as root within a security context, which keeps
+`allowPrivilegeEscalation: false` and the seccomp profile:
+
+```yaml
+containerSecurityContext:
+  runAsUser: 0
+  runAsNonRoot: false
+  capabilities:
+    drop: []            # as root the image does not get ready with all capabilities dropped
+```
+
+Either way the port can stay 8080, or go back with `containerPorts.http: 80`.
+The way between root and www-data needs nothing on the volume, in both
+directions; the search sidecar, the exporter, MariaDB and the cache keep
+their own users. A namespace that enforces `restricted` does not admit the
+WordPress pod as root.
 
 <!-- #endregion security-context -->
 
 ## Upgrading
 
 <!-- #region upgrading -->
+
+### To 7.2.8
+
+* **No container runs as root any more.** The WordPress container and the init container run as www-data (33) with group 0 and without capabilities, NGINX listens on port 8080, and the search sidecar, the metrics exporter, the bundled MariaDB and the cache server run as the users of their images (1000, 1001, 999, 999), each in a security context that the `restricted` Pod Security Standard admits. An installation takes its volumes over as they are: WordPress' files belong to www-data and MariaDB's to its own user already. Check these before the upgrade:
+  * **A NetworkPolicy of your own that names port 80 of the WordPress pod** has to admit 8080 as well, or the site is not reached after the upgrade. The chart's own policy, the Service, the Ingress and the probes follow by themselves. `containerPorts.http: 80` keeps the port where the container runtime lets a user without capabilities bind it.
+  * **`podSecurityContext` is on, with `fsGroup: 33`** (before: off, with 1001 as its value). Storage that applies the setting gives the volume's top directory that group once, at the first start. A release that has set its own `fsGroup` keeps it.
+  * **A release that set `containerSecurityContext.enabled: true` and nothing else** ran as root within a context and runs without root now. To stay as it was, it sets `runAsUser: 0`, `runAsNonRoot: false` and `capabilities.drop: []`.
+  * **Hooks and scripts of your own that need root** (`customPostInitScripts`, a `lifecycleHooks` command, `kubectl exec` habits such as `chown` or installing a package) run as www-data now.
+  * **A cache server with a persistent volume on storage that does not apply `fsGroup`** (NFS, hostPath) may find a data directory that root owns: it then starts with the snapshot it can read and cannot write a new one. Hand the directory to user 999, or run the cache as before with `memcached.containerSecurityContext.enabled: false`.
+  * **To keep WordPress as root**, set `containerSecurityContext.enabled: false`; [Running as root](#running-as-root) has both ways and what they differ in.
+* **The bundled cache server starts again.** With `memcached.enabled: true` it did not start on 7.2.4 to 7.2.7. A release that has it enabled gets a running cache with this version, and the value can be switched on for a release that is already installed.
+* **With `wordpressConfigureCache`, the chart switches W3 Total Cache's own HTTP compression off at every start**, and the object cache and the database cache take effect at the first start. Nothing to do: NGINX in the image compresses. A release that set the plugin's compression on by hand finds it off again.
 
 ### To 7.2.1
 
