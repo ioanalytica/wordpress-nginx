@@ -6,7 +6,8 @@
 # denied REST routes are refused through both of their spellings, that the
 # report and off modes behave as documented for both features, and that the
 # extra pattern directories take effect. It also checks that the container
-# listens for HTTP on port 80 only and has no private key in its filesystem.
+# listens for HTTP on port 80 only and has no private key in its filesystem,
+# and that the image starts and serves as a user of group 0 that is not root.
 # Run against a locally built image:
 #
 #   ./smoke-test.sh ghcr.io/ioanalytica/wordpress-nginx:test
@@ -18,7 +19,7 @@ NAME="wpnginx-smoke-$$"
 FAILURES=0
 
 cleanup() {
-    docker rm -f "$NAME" "$NAME-dbwait" "$NAME-dbstall" >/dev/null 2>&1 || true
+    docker rm -f "$NAME" "$NAME-dbwait" "$NAME-dbstall" "$NAME-nonroot" >/dev/null 2>&1 || true
     rm -f "${DBWAIT_CONFIG:-}"
 }
 trap cleanup EXIT
@@ -622,6 +623,92 @@ assert_log "silent server: the installer is not run"               absent  "Runn
 # the container's own start fit into forty.
 if [ "$stall_took" -le 40 ]; then echo "ok:   silent server: the container starts after ${stall_took} s"
 else echo "FAIL: silent server: the container needed ${stall_took} s to start"; FAILURES=$((FAILURES + 1)); fi
+
+echo "=== With root, the web user cannot change the server's configuration"
+# Root is the default user of the container: the NGINX and PHP-FPM masters
+# run as root, their workers and so PHP as www-data. The paths the start
+# writes its settings to are writable for group 0, for a container that runs
+# without root (below). www-data is no member of that group, so PHP can
+# neither rewrite the NGINX configuration, the PHP settings or the defaults
+# of the environment, nor tell the NGINX master to read its files again.
+# web_cannot <description> <command that must fail as www-data>
+web_cannot() {
+    if cexec "su-exec www-data sh -c '$2'" >/dev/null 2>&1; then
+        echo "FAIL: $1"
+        FAILURES=$((FAILURES + 1))
+    else
+        echo "ok:   $1"
+    fi
+}
+check      "su-exec switches to the web user for root"              '[ "$(su-exec www-data id -u)" = "$(id -u www-data)" ]'
+web_cannot "the web user adds no file to the NGINX configuration"   ': > /etc/nginx/custom.d/zz-smoke.conf'
+web_cannot "the web user does not change nginx.conf"                ': >> /etc/nginx/nginx.conf'
+web_cannot "the web user does not change the PHP allowlist"         ': >> /etc/nginx/custom.d/00-php-allowlist.conf'
+web_cannot "the web user adds no PHP setting"                       ': > /usr/local/etc/php/conf.d/zz-smoke.ini'
+web_cannot "the web user does not change the environment defaults"  ': >> /usr/local/etc/.env'
+web_cannot "the web user does not signal the NGINX master"          'kill -HUP "$(cat /run/nginx.pid)"'
+web_cannot "the web user does not become root with su-exec"         'su-exec root true'
+
+echo "=== The image starts and serves as a user of group 0 that is not root"
+# Root stays the default. A container may run as any UID with group 0
+# instead (shinsenter/php 7.0.0): the start then writes its settings and
+# unpacks WordPress as that user, on a port above 1023. The UID here has no
+# entry in /etc/passwd, as the UID of an OpenShift project has none, and the
+# container has no capability to fall back on. With all capabilities dropped
+# the start needs no-new-privileges as well: s6-overlay's setuid helper
+# would otherwise try to take /run over as root and fail without CAP_CHOWN.
+NONROOT="$NAME-nonroot"
+docker run -d --name "$NONROOT" --user 12345:0 --cap-drop ALL --security-opt no-new-privileges \
+    -e SERVER_HTTP_PORT=8080 "$IMAGE" >/dev/null
+nexec() { docker exec "$NONROOT" sh -c "$1"; }
+# ncheck <description> <command run in that container>: the command succeeds.
+ncheck() {
+    if nexec "$2" >/dev/null 2>&1; then
+        echo "ok:   $1"
+    else
+        echo "FAIL: $1"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+for i in $(seq 1 60); do
+    if nexec 'curl -s -o /dev/null http://localhost:8080/favicon.ico' 2>/dev/null; then break; fi
+    [ "$i" = 60 ] && { echo "FAIL: nginx did not come up without root"; docker logs "$NONROOT" 2>&1 | tail -n 20; FAILURES=$((FAILURES + 1)); }
+    sleep 1
+done
+nonroot_log="$(docker logs "$NONROOT" 2>&1)"
+if grep -qiE 'permission denied|not permitted|read-only file system|no such file' <<<"$nonroot_log"; then
+    echo "FAIL: the start without root reports what it could not do:"
+    grep -iE -m 10 'permission denied|not permitted|read-only file system|no such file' <<<"$nonroot_log" | sed 's/^/      /'
+    FAILURES=$((FAILURES + 1))
+else
+    echo "ok:   the start without root reports nothing it could not do"
+fi
+nonroot_listeners="$(nexec "netstat -tuln | awk '\$1 ~ /^(tcp|udp)/ { n = split(\$4, a, \":\"); print \$1 \"/\" a[n] }' | sort -u | tr '\n' ' '")"
+if [ "$nonroot_listeners" = "tcp/2020 tcp/8080 " ]; then
+    echo "ok:   the container listens on SERVER_HTTP_PORT and the health port only ($nonroot_listeners)"
+else
+    echo "FAIL: the container listens on '$nonroot_listeners', expected 'tcp/2020 tcp/8080 '"
+    FAILURES=$((FAILURES + 1))
+fi
+ncheck "no process of the container runs as root"            '[ "$(id -u)" = 12345 ] && ! ps -o user | grep -qx root'
+ncheck "WordPress is unpacked as the user of the container"  '[ "$(stat -c %u /var/www/html/wp-settings.php)" = 12345 ]'
+ncheck "wp-content is writable"                              'mkdir -p /var/www/html/wp-content/uploads && : > /var/www/html/wp-content/uploads/smoke.txt'
+ncheck "WP-CLI runs and has its cache directory"             'wp --version && [ -w /.wp-cli/cache ]'
+ncheck "the health port answers"                             'curl -fs -o /dev/null http://localhost:2020/healthz'
+# PHP answers as the user of the container, and the allowlist holds: a PHP
+# file in the upload directory is not run.
+nexec 'echo "<?php echo \"smoke-nonroot \", posix_geteuid();" > /var/www/html/index.php
+echo "<?php echo \"PHP-EXECUTED\";" > /var/www/html/wp-content/uploads/shell.php'
+nonroot_front="$(nexec 'curl -s http://localhost:8080/index.php')"
+if [ "$nonroot_front" = "smoke-nonroot 12345" ]; then echo "ok:   PHP runs as the user of the container"
+else echo "FAIL: PHP answered '$nonroot_front', expected 'smoke-nonroot 12345'"; FAILURES=$((FAILURES + 1)); fi
+nonroot_shell="$(nexec "curl -s -o /tmp/smoke-body -w '%{http_code}' http://localhost:8080/wp-content/uploads/shell.php; cat /tmp/smoke-body")"
+case "$nonroot_shell" in
+    403*PHP-EXECUTED*|[!4]*) echo "FAIL: a PHP file in the upload directory was answered with: $nonroot_shell"; FAILURES=$((FAILURES + 1)) ;;
+    403*) echo "ok:   the PHP allowlist holds without root" ;;
+    *) echo "FAIL: a PHP file in the upload directory was answered with: $nonroot_shell"; FAILURES=$((FAILURES + 1)) ;;
+esac
+docker rm -f "$NONROOT" >/dev/null 2>&1 || true
 
 echo
 if [ "$FAILURES" -gt 0 ]; then

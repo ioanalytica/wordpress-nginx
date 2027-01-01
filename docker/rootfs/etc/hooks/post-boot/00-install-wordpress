@@ -1,20 +1,36 @@
 #!/usr/bin/env sh
 
+# Root gives what it unpacks to the web user. A container that runs as
+# another user (any UID with group 0, see the Dockerfile) is the web user
+# itself: what it unpacks is its own, and it may not give files away.
+if [ "$(id -u)" = 0 ]; then
+    own() { chown "$@"; }
+else
+    own() { :; }
+fi
+
 mkdir -p "$APP_PATH"/wp-content
-chown www-data:www-data "$APP_PATH"/wp-content
+own www-data:www-data "$APP_PATH"/wp-content
+
+# A volume that another user filled stays that user's: nothing here can
+# change its owner without root. The site is served all the same, so the log
+# says what will fail, before the first upload does.
+if [ "$(id -u)" != 0 ] && [ ! -w "$APP_PATH"/wp-content ]; then
+    debug-echo -w "$APP_PATH/wp-content is not writable for the user $(id -u) with group $(id -g): uploads and updates of plugins and themes will fail."
+    debug-echo -w "Run the container as the owner of the files, or make them writable for group 0."
+fi
 
 if [ -z "$(ls -A "$APP_PATH"/wp-content)" ]; then
     debug-echo -i "Installing Wordpress into $APP_PATH …"
     tar --strip-components=1 -C /var/www/html -xzf /home/www-data/wordpress.tgz
-    chown -R www-data:www-data /var/www/html/wp-content
+    own -R www-data:www-data /var/www/html/wp-content
 else
     debug-echo -i "Updating Wordpress in $APP_PATH …"
     tar --strip-components=1 -C /var/www/html --exclude=wordpress/wp-content -xzf /home/www-data/wordpress.tgz
 fi
 
-chown www-data:www-data /var/www/html/*
-chown -R www-data:www-data /var/www/html/wp-includes
-chown -R www-data:www-data /var/www/html/wp-admin
+own www-data:www-data /var/www/html/*
+own -R www-data:www-data /var/www/html/wp-includes
+own -R www-data:www-data /var/www/html/wp-admin
 
 debug-echo -s "Wordpress $(wp core version) is available in $APP_PATH."
-

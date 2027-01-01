@@ -531,7 +531,7 @@ resourcesPreset: "micro"
 resources: {}
 ## Container ports
 ## The image serves HTTP only: TLS ends at the Ingress.
-## @param containerPorts.http WordPress HTTP container port
+## @param containerPorts.http WordPress HTTP container port: NGINX listens on it, and the Service, the Ingress and the probes reach it by its name. A container that runs without root needs a port above 1023, such as 8080
 ##
 containerPorts:
   http: 80
@@ -560,25 +560,33 @@ podSecurityContext:
 ## the init container that prepares the volume
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
 ##
-## The image has to start as root: its init system refuses any other user and
-## writes to the root filesystem while starting. The init container sets the
-## owner of the files it creates on the volume. So the defaults keep the user
-## root, the root filesystem writable and the container runtime's default
-## capabilities, and what `enabled: true` adds is
-## `allowPrivilegeEscalation: false`, `privileged: false` and the
-## `RuntimeDefault` seccomp profile.
-## With `runAsNonRoot: true`, a `runAsUser` other than 0,
-## `readOnlyRootFilesystem: true` or all capabilities dropped the pod does not
-## start.
+## The image starts as root by default and writes to the root filesystem
+## while starting. The init container sets the owner of the files it creates
+## on the volume. So the defaults keep the user root, the root filesystem
+## writable and the container runtime's default capabilities, and what
+## `enabled: true` adds is `allowPrivilegeEscalation: false`,
+## `privileged: false` and the `RuntimeDefault` seccomp profile.
+## With `readOnlyRootFilesystem: true` the pod does not start, and as root it
+## does not get ready with all capabilities dropped either.
+##
+## Without root, both containers run as any user that has group 0:
+## `runAsUser: 33` (www-data, who owns the files of an existing
+## installation), `runAsGroup: 0`, `runAsNonRoot: true` and
+## `capabilities.drop: ["ALL"]`, next to `containerPorts.http: 8080`.
+## "Running without root" in the README says what that changes and what it
+## costs: PHP is then the user that writes the NGINX configuration.
+## A `runAsGroup` other than 0 for such a user, or dropped capabilities while
+## `allowPrivilegeEscalation` is true, fail the render: the container would
+## stop while it starts.
 ## @param containerSecurityContext.enabled Enabled containers' Security Context
 ## @param containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
-## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser; the image needs 0
-## @param containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup
-## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot; the image does not start with `true`
+## @param containerSecurityContext.runAsUser Set containers' Security Context runAsUser; 0 is root, the image's default. Another user needs `runAsGroup: 0`
+## @param containerSecurityContext.runAsGroup Set containers' Security Context runAsGroup; a user other than root needs 0
+## @param containerSecurityContext.runAsNonRoot Set container's Security Context runAsNonRoot; `true` needs a `runAsUser` other than 0
 ## @param containerSecurityContext.privileged Set container's Security Context privileged
 ## @param containerSecurityContext.readOnlyRootFilesystem Set container's Security Context readOnlyRootFilesystem; the image does not start with `true`
 ## @param containerSecurityContext.allowPrivilegeEscalation Set container's Security Context allowPrivilegeEscalation
-## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped; the image does not start with `ALL`
+## @param containerSecurityContext.capabilities.drop List of capabilities to be dropped; as root the image does not get ready with `ALL`, without root it runs with it
 ## @param containerSecurityContext.seccompProfile.type Set container's Security Context seccomp profile
 ##
 containerSecurityContext:

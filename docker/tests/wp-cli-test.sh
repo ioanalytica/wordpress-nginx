@@ -88,9 +88,12 @@ else
 fi
 # WP-CLI's cache belongs to the web user, who runs `wp`, and the image ships
 # it empty: the build's own download of WordPress is not kept a second time.
+# Its group is 0, with the right to write: a container that runs without
+# root is a user of that group, and runs `wp` as itself.
 if cache="$(docker run --rm --entrypoint sh "$IMAGE" -c '
     set -e
-    [ "$(stat -c %U:%G /.wp-cli/cache)" = "www-data:www-data" ] || { echo "owner $(stat -c %U:%G /.wp-cli/cache)"; exit 1; }
+    [ "$(stat -c %U:%G /.wp-cli/cache)" = "www-data:root" ] || { echo "owner $(stat -c %U:%G /.wp-cli/cache)"; exit 1; }
+    [ -n "$(find /.wp-cli/cache -maxdepth 0 -perm -g=rwx)" ] || { echo "mode $(stat -c %A /.wp-cli/cache)"; exit 1; }
     [ -z "$(find /.wp-cli -type f)" ] || { echo "not empty: $(find /.wp-cli -type f | head -n 3)"; exit 1; }
 ' 2>&1)"; then
     ok "the image carries an empty WP-CLI cache of the web user"

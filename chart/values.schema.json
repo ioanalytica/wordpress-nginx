@@ -899,7 +899,7 @@
       "type": "object",
       "properties": {
         "http": {
-          "description": "WordPress HTTP container port",
+          "description": "WordPress HTTP container port: NGINX listens on it, and the Service, the Ingress and the probes reach it by its name. A container that runs without root needs a port above 1023, such as 8080",
           "type": [
             "integer",
             "string"
@@ -992,7 +992,7 @@
           "default": {}
         },
         "runAsUser": {
-          "description": "Set containers' Security Context runAsUser; the image needs 0",
+          "description": "Set containers' Security Context runAsUser; 0 is root, the image's default. Another user needs `runAsGroup: 0`",
           "type": [
             "integer",
             "string"
@@ -1000,7 +1000,7 @@
           "default": 0
         },
         "runAsGroup": {
-          "description": "Set containers' Security Context runAsGroup",
+          "description": "Set containers' Security Context runAsGroup; a user other than root needs 0",
           "type": [
             "integer",
             "string"
@@ -1008,7 +1008,7 @@
           "default": 0
         },
         "runAsNonRoot": {
-          "description": "Set container's Security Context runAsNonRoot; the image does not start with `true`",
+          "description": "Set container's Security Context runAsNonRoot; `true` needs a `runAsUser` other than 0",
           "type": [
             "boolean",
             "integer",
@@ -1048,7 +1048,7 @@
           "type": "object",
           "properties": {
             "drop": {
-              "description": "List of capabilities to be dropped; the image does not start with `ALL`",
+              "description": "List of capabilities to be dropped; as root the image does not get ready with `ALL`, without root it runs with it",
               "type": [
                 "array",
                 "object",

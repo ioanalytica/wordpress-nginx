@@ -199,8 +199,9 @@ RUN sed -i \
 # The base image's start hook finds no dhparam.pem then and says in the log
 # that it disables ssl_dhparam, a directive this image no longer has. With
 # SERVER_HTTP_PORT set (shinsenter/php 7.0.0) the hook moves the listeners
-# of 00-default.conf and of the removed 00-ext-http3.conf: sed reports the
-# missing file in the log and moves the port 80 listeners all the same.
+# of 00-default.conf and of 00-ext-http3.conf, so that file stays, with a
+# comment as its only line: the hook finds it, and no line in the log says
+# that a file is missing.
 # The greps guard the removal: if the base image moves a listener to another
 # file, renames one of the files or adds a certificate elsewhere in the NGINX
 # configuration, the build fails here instead of shipping an image that
@@ -212,7 +213,8 @@ RUN sed -i -E \
         -e '/^[[:space:]]*ssl_certificate(_key)?[[:space:]]/d' \
         -e '/^[[:space:]]*# SSL$/d' \
         /etc/nginx/sites-enabled/00-default.conf \
- && rm /etc/nginx/custom.d/00-ext-http3.conf \
+ && [ -f /etc/nginx/custom.d/00-ext-http3.conf ] \
+ && echo '# This image has no listener for HTTP/3, see docker/Dockerfile.' > /etc/nginx/custom.d/00-ext-http3.conf \
  && rm -r /etc/ssl/site \
  && grep -qE '^[[:space:]]*listen[[:space:]]+80[[:space:]]' /etc/nginx/sites-enabled/00-default.conf \
  && ! grep -rnE '^[[:space:]]*#?[[:space:]]*listen[[:space:]]+(\[::\]:)?([^8[[:space:]]|8[^0]|80[^[:space:];])' /etc/nginx \
@@ -243,6 +245,37 @@ RUN sed -i -E 's/^([[:space:]]*fastcgi_keep_conn[[:space:]]+)on;/\1off;/' /etc/n
  && ! grep -E '(^|[[:space:];{])fastcgi_keep_conn[[:space:]]+on([[:space:];]|$)' /tmp/nginx-without-comments \
  && ! grep -E '(^|[[:space:];{])keepalive[[:space:]]+[0-9]' /tmp/nginx-without-comments \
  && rm /tmp/nginx-without-comments
+
+################################################################################
+# Any user of group 0 can run the image, root stays the default (shinsenter/php
+# 7.0.0, "Run as non-root"). Such a container writes the NGINX and PHP
+# settings of its start and unpacks WordPress as its own user, so these paths
+# have to be writable for group 0. The base image ends its build with this
+# step; the COPY above and the steps after it brought directories and files
+# without the group's write bit again (/etc/nginx, the document root, the
+# settings of the PHP modules added here, WP-CLI's directory), so it is
+# repeated for what this build wrote. /var/www and the document root without
+# their content, like the base image.
+# For the group only, never for www-data or everyone: with root as the
+# container's user, PHP and the NGINX workers run as www-data and must not be
+# able to change the server's configuration. The last check holds that:
+# neither www-data nor nginx is a member of group 0. The one before it fails
+# the build if a path is left that group 0 cannot write.
+# hadolint ignore=DL3059
+RUN for path in /etc/nginx /usr/local/etc /.wp-cli; do \
+        find "$path" ! -type l \( ! -group 0 -o ! -perm -g=rw -o -type d ! -perm -g=x \) \
+            -exec chgrp 0 {} + -exec chmod g+rwX {} + || exit 1; \
+    done \
+ && chgrp 0 /var/www /var/www/html \
+ && chmod g+rwx /var/www /var/www/html \
+ && find /etc/nginx /usr/local/etc /.wp-cli ! -type l \( ! -group 0 -o ! -perm -g=rw -o -type d ! -perm -g=x \) > /tmp/not-group-writable \
+ && find /var/www /var/www/html -maxdepth 0 \( ! -group 0 -o ! -perm -g=rwx \) >> /tmp/not-group-writable \
+ && ! grep . /tmp/not-group-writable \
+ && rm /tmp/not-group-writable \
+ && id -G www-data > /tmp/web-groups \
+ && id -G nginx >> /tmp/web-groups \
+ && ! grep -wq 0 /tmp/web-groups \
+ && rm /tmp/web-groups
 
 ################################################################################
 ONBUILD RUN hook onbuild

@@ -61,8 +61,8 @@ A values file that names the database and its user explicitly is not affected
 by the changed defaults; one that relied on them is. One that carries the
 Bitnami chart's container security context (user 1001, `runAsNonRoot`, a
 read-only root filesystem, all capabilities dropped) does not start here: the
-image has to start as root; see
-[Configuration](/guide/configuration#security-context).
+image needs a writable root filesystem, and a user that is not root needs
+group 0; see [Configuration](/guide/configuration#running-without-root).
 
 ## Same key, different meaning
 
