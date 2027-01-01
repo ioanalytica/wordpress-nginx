@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+* **The image is built on shinsenter/php 7.0.0** (a 6.x build before) and the current Alpine 3.25 packages, SQLite 3.54.1-r2 among them (CVE-2026-154739, CVE-2026-154740). The container starts as root as before, and values and templates are unchanged; every pod restarts once with the upgrade. Upgrading is recommended. What changes in the image:
+  * `su-exec` no longer carries the setuid bit: only a process that is root already changes its user with it. The start, the chart's application hooks and `wp` in a `kubectl exec` shell run as before.
+  * A message that PHP's `mail()` hands over without a `From` header, while `smtpFromEmail` is empty, is now sent with `www-data@<pod name>` as its envelope sender; msmtp refused such a message before. WordPress writes a `From` header into its own mail, so this concerns plugin code that calls `mail()` directly. With `smtpFromEmail` set, envelope and header carry that address as before.
+  * `/usr/sbin/sendmail` is the image's mail wrapper now, so a program that calls that path sends through the `smtp*` values too, `smtpProtocol: ssl` and the rewritten `From` header included.
+
 ## 7.2.6
 
 * **The search sidecar is wordpress-idx 1.3.15** (1.3.14 before), a dependency update of the sidecar (mysql2 3.27.0). The bundled plugin moves to 1.3.15 with it, without a change of its code. The environment variables the sidecar reads, its endpoints and the index file stay as they are.
