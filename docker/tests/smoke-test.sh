@@ -678,7 +678,7 @@ done
 nonroot_log="$(docker logs "$NONROOT" 2>&1)"
 if grep -qiE 'permission denied|not permitted|read-only file system|no such file' <<<"$nonroot_log"; then
     echo "FAIL: the start without root reports what it could not do:"
-    grep -iE 'permission denied|not permitted|read-only file system|no such file' <<<"$nonroot_log" | head -n 10 | sed 's/^/      /'
+    grep -iE -m 10 'permission denied|not permitted|read-only file system|no such file' <<<"$nonroot_log" | sed 's/^/      /'
     FAILURES=$((FAILURES + 1))
 else
     echo "ok:   the start without root reports nothing it could not do"

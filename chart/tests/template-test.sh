@@ -1090,6 +1090,110 @@ fi
 expect "off by default"                          absent  "securityContext:" --show-only templates/deployment.yaml
 check  "security contexts enabled"               --set containerSecurityContext.enabled=true --set podSecurityContext.enabled=true
 
+echo "=== Without root: the port, the init container and the search sidecar follow"
+# The image runs as root by default and as any user of group 0 instead. The
+# values that ask for that are the container security context's own; what
+# the chart adds is the port NGINX listens on, an init container that gives
+# no file away, and group 0 for the search sidecar, which cannot be given
+# its index directory then. Towards the cluster nothing moves: the Service
+# and the probes reach the container by the port's name.
+NONROOT=(--set containerSecurityContext.enabled=true --set containerSecurityContext.runAsUser=33
+         --set containerSecurityContext.runAsNonRoot=true
+         --set-json 'containerSecurityContext.capabilities.drop=["ALL"]' --set containerPorts.http=8080)
+# nonroot_pod <helm args...>: what the release renders for the pod, one fact
+# per line.
+nonroot_pod() {
+    helm template tst "$CHART" "$@" 2>/dev/null | python3 -c '
+import sys, yaml
+for d in yaml.safe_load_all(sys.stdin):
+    if not d:
+        continue
+    if d.get("kind") == "Service" and d["metadata"]["name"] == "tst-wordpress-nginx":
+        for port in d["spec"]["ports"]:
+            print("service %s: %s -> %s" % (port["name"], port["port"], port["targetPort"]))
+    if d.get("kind") != "Deployment" or d["metadata"]["name"] != "tst-wordpress-nginx":
+        continue
+    spec = d["spec"]["template"]["spec"]
+    for c in spec["initContainers"] + spec["containers"]:
+        ctx = c.get("securityContext") or {}
+        print("%s runs as %s:%s" % (c["name"], ctx.get("runAsUser", "-"), ctx.get("runAsGroup", "-")))
+        if c["name"] == "idx":
+            print("idx context: %s" % ",".join(sorted(ctx)))
+        if c["name"] != "wordpress":
+            continue
+        env = {e["name"]: e.get("value") for e in c["env"]}
+        print("SERVER_HTTP_PORT=%s" % env.get("SERVER_HTTP_PORT"))
+        print("container port %s: %s" % (c["ports"][0]["name"], c["ports"][0]["containerPort"]))
+        for probe in ("livenessProbe", "readinessProbe"):
+            target = (c.get(probe) or {}).get("httpGet") or (c.get(probe) or {}).get("tcpSocket") or {}
+            print("%s asks the port %s" % (probe, target.get("port")))
+' 2>/dev/null || echo "render failed"
+}
+# nonroot_says <desc> <"present"|"absent"> <line> <helm args...>
+nonroot_says() {
+    local desc="$1" mode="$2" line="$3" out; shift 3
+    out="$(nonroot_pod "$@")"
+    if grep -qxF -- "$line" <<<"$out"; then
+        if [ "$mode" = present ]; then echo "ok:   $desc"
+        else echo "FAIL: $desc — the pod has '$line'"; FAILURES=$((FAILURES + 1)); fi
+    else
+        if [ "$mode" = absent ]; then echo "ok:   $desc"
+        else echo "FAIL: $desc — expected '$line', the pod has:"; sed 's/^/      /' <<<"$out"; FAILURES=$((FAILURES + 1)); fi
+    fi
+}
+nonroot_says "NGINX is told the default port"                    present "SERVER_HTTP_PORT=80"
+nonroot_says "NGINX is told the port of containerPorts.http"     present "SERVER_HTTP_PORT=8080"          "${NONROOT[@]}"
+nonroot_says "the container declares that port"                  present "container port http: 8080"      "${NONROOT[@]}"
+nonroot_says "the Service keeps its port and asks by name"       present "service http: 80 -> http"       "${NONROOT[@]}"
+nonroot_says "the readiness probe asks by name"                  present "readinessProbe asks the port http" "${NONROOT[@]}"
+nonroot_says "the liveness probe asks by name"                   present "livenessProbe asks the port http" "${NONROOT[@]}"
+nonroot_says "WordPress runs as the user, with group 0"          present "wordpress runs as 33:0"         "${NONROOT[@]}"
+nonroot_says "so does the init container"                        present "prepare-base-dir runs as 33:0"  "${NONROOT[@]}"
+nonroot_says "the search sidecar keeps its user and gets group 0" present "idx runs as -:0"               "${NONROOT[@]}" --set idx.enabled=true
+nonroot_says "and nothing else in its context"                   present "idx context: runAsGroup"        "${NONROOT[@]}" --set idx.enabled=true
+nonroot_says "with root the sidecar has no context"              present "idx runs as -:-"                --set idx.enabled=true
+nonroot_says "nor with the context enabled as it is"             present "idx runs as -:-"                --set idx.enabled=true \
+        --set containerSecurityContext.enabled=true
+policy_admits "the NetworkPolicy admits the port NGINX listens on" "8080/-" "${NONROOT[@]}"
+expect "the exporter asks NGINX on that port"    present 'http://127.0.0.1:8080/status' "${NONROOT[@]}" --set metrics.enabled=true
+# The init container's script decides by the user it runs as, not by the
+# values: a platform may pick the user (OpenShift), and then no value says so.
+expect "the init container asks who it is"       present 'if [ "$(id -u)" = 0 ]; then' --show-only templates/deployment.yaml
+expect "it changes owners through that check"    absent  ' chown www-data:www-data /wordpress' --show-only templates/deployment.yaml
+expect "also for the index directory"            absent  ' chown 1000:1000 /idx' --show-only templates/deployment.yaml --set idx.enabled=true
+expect "a volume it cannot write stops it"       present 'the volume is not writable for the user' --show-only templates/deployment.yaml
+check  "a release without root"                  "${NONROOT[@]}" --set idx.enabled=true --set metrics.enabled=true
+# Two settings next to such a user give a container that stops while it
+# starts; the render fails and says which value to change.
+# nonroot_refuses <desc> <text of the message> <helm args...>
+nonroot_refuses() {
+    local desc="$1" text="$2" out; shift 2
+    if out="$(helm template tst "$CHART" "$@" 2>&1)"; then
+        echo "FAIL: $desc rendered - must fail the render"
+        FAILURES=$((FAILURES + 1))
+    elif ! grep -qF -- "$text" <<<"$out"; then
+        echo "FAIL: $desc fails the render, but not with its message"
+        printf '%s\n' "$out" | tail -4 | sed 's/^/      /'
+        FAILURES=$((FAILURES + 1))
+    else
+        echo "ok:   $desc fails the render"
+    fi
+}
+nonroot_refuses "a user other than root without group 0"            'set
+    containerSecurityContext.runAsGroup to 0' \
+        "${NONROOT[@]}" --set containerSecurityContext.runAsGroup=33
+nonroot_refuses "dropped capabilities with privilege escalation"    'containerSecurityContext.allowPrivilegeEscalation set to false' \
+        "${NONROOT[@]}" --set containerSecurityContext.allowPrivilegeEscalation=true
+nonroot_refuses "a dropped CHOWN alone with privilege escalation"   'containerSecurityContext.allowPrivilegeEscalation set to false' \
+        --set containerSecurityContext.enabled=true --set containerSecurityContext.runAsUser=33 \
+        --set-json 'containerSecurityContext.capabilities.drop=["chown"]' --set containerSecurityContext.allowPrivilegeEscalation=true
+# Root is not held to either: its defaults render, and so does a context
+# that is not enabled, whatever its values say.
+check  "root with another group"                 --set containerSecurityContext.enabled=true --set containerSecurityContext.runAsGroup=33
+check  "a context that is not enabled"           --set containerSecurityContext.runAsUser=33 --set containerSecurityContext.runAsGroup=33
+check  "privilege escalation with the default capabilities" --set containerSecurityContext.enabled=true \
+        --set containerSecurityContext.runAsUser=33 --set containerSecurityContext.allowPrivilegeEscalation=true
+
 echo "=== The notes after an install fit any cluster"
 # `helm template` does not print NOTES.txt; a client-side dry run of the
 # install does, and with no kubeconfig it asks no cluster.

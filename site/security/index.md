@@ -29,12 +29,19 @@ other layers on purpose.
 
 ## Not covered
 
-The image has to start as root, with a writable root filesystem and the
-container runtime's default capabilities. The pod and container security
+The image starts as root by default, with a writable root filesystem and
+the container runtime's default capabilities. The pod and container security
 contexts are off by default; switched on, the container security context
 rules out privilege escalation and applies the runtime's default seccomp
-profile, and no more than that. See
-[Configuration](/guide/configuration#security-context).
+profile, and no more than that. A read-only root filesystem is not
+supported.
+
+The WordPress container can run without root and without capabilities
+instead, as a user of group 0. That is the stricter choice towards the node
+and the weaker one inside the container: PHP is then the user that writes
+the NGINX configuration, so code that runs in PHP can change the rules of
+this page until the container restarts. See
+[Configuration](/guide/configuration#running-without-root) for both.
 
 ## Left to other layers
 

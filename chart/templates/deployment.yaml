@@ -135,23 +135,39 @@ spec:
             - |
               echo "Checking mounted volume …"
 
+              # Root hands what it creates on the volume to the web user, and
+              # the index directory to the search sidecar. A container that
+              # runs as another user (containerSecurityContext.runAsUser,
+              # with group 0) is the user WordPress runs as: what it creates
+              # is its own, and it can give nothing away.
+              if [ "$(id -u)" = 0 ]; then
+                own() { chown "$@"; }
+              else
+                own() { :; }
+                if [ ! -w /wordpress ] || { [ -e /wordpress/wp-config.php ] && [ ! -w /wordpress/wp-config.php ]; }; then
+                  echo "ERROR: the volume is not writable for the user $(id -u) with group $(id -g)." >&2
+                  echo "Run the containers as the user its files belong to (www-data is 33), or make them writable for that user or for group 0; podSecurityContext.fsGroup does that where the storage applies it." >&2
+                  exit 1
+                fi
+              fi
+
               if [ ! -d /wordpress/wp-content ]; then
                 echo "Creating wp-content directory on mounted volume …"
                 mkdir -p /wordpress/wp-content
-                chown www-data:www-data /wordpress/wp-content
+                own www-data:www-data /wordpress/wp-content
               fi
 
               if [ ! -f /wordpress/nginx.conf ]; then
                 echo "Creating site nginx.conf on mounted volume …"
                 touch /wordpress/nginx.conf
-                chown www-data:www-data /wordpress/nginx.conf
+                own www-data:www-data /wordpress/nginx.conf
               fi
 
               if [ ! -f /wordpress/salts.php ]; then
                 echo "Creating site salts.php on mounted volume …"
                 echo "<?php" > /wordpress/salts.php
                 wget -q -O - https://api.wordpress.org/secret-key/1.1/salt/ >> /wordpress/salts.php
-                chown www-data:www-data /wordpress/salts.php
+                own www-data:www-data /wordpress/salts.php
               fi
 
               mkdir -p /tmp/wp-tmp
@@ -161,12 +177,19 @@ spec:
               cat <<'EOF' > /wordpress/wp-config.php
               {{- include "wordpress.wpConfigPhp" . | nindent 14 }}
               EOF
-              chown www-data:www-data /wordpress/wp-config.php
+              own www-data:www-data /wordpress/wp-config.php
               {{- if .Values.idx.enabled }}
 
               echo "Preparing idx directory on mounted volume …"
               mkdir -p /idx
-              chown 1000:1000 /idx
+              own 1000:1000 /idx
+              # Without root the sidecar reaches a directory this container
+              # has created through group 0, which the chart gives it then.
+              # The directory of an earlier installation keeps its owner and
+              # its mode: it is the sidecar's own already.
+              if [ "$(id -u)" != 0 ] && [ -O /idx ]; then
+                chmod g+rwx /idx
+              fi
               {{- end }}
 
               echo "Checking wp-content for .htaccess files …"
@@ -694,6 +717,11 @@ spec:
             {{- end }}
             - name: NGINX_HTTP_PORT_NUMBER
               value: {{ .Values.containerPorts.http | quote }}
+            # The port NGINX listens on: the start of the image moves its
+            # listener there. Without it the container would listen on 80
+            # whatever containerPorts.http says.
+            - name: SERVER_HTTP_PORT
+              value: {{ .Values.containerPorts.http | quote }}
             {{- if .Values.extraEnvVars }}
             {{- include "common.tplvalues.render" (dict "value" .Values.extraEnvVars "context" $) | nindent 12 }}
             {{- end }}
@@ -902,6 +930,13 @@ spec:
         - name: idx
           image: {{ include "wordpress.idx.image" . }}
           imagePullPolicy: {{ .Values.idx.image.pullPolicy | quote }}
+          {{- if include "wordpress.runsWithoutRoot" . }}
+          # The init container cannot hand the index directory to the
+          # sidecar's user without root. It leaves the directory writable
+          # for group 0, and the sidecar keeps its user and gets that group.
+          securityContext:
+            runAsGroup: 0
+          {{- end }}
           env:
             - name: DB_HOST
               value: {{ include "wordpress.databaseHost" . | quote }}

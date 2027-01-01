@@ -1078,19 +1078,77 @@ containerSecurityContext:
   enabled: true     # no privilege escalation, seccomp profile RuntimeDefault
 ```
 
-The image has to start as root: its init system refuses any other user and
-writes to the root filesystem while starting, and the init container sets the
-owner of the files it creates on the volume. `containerSecurityContext`
-therefore keeps `runAsUser: 0`, a
+The image starts as root by default and writes to the root filesystem while
+starting, and the init container sets the owner of the files it creates on
+the volume. `containerSecurityContext` therefore keeps `runAsUser: 0`, a
 writable root filesystem and the container runtime's default capabilities.
 What `enabled: true` adds is `allowPrivilegeEscalation: false`,
 `privileged: false` and the `RuntimeDefault` seccomp profile, for the
 WordPress container and the init container alike.
 
-With `runAsNonRoot: true`, a `runAsUser` other than 0,
-`readOnlyRootFilesystem: true` or all capabilities dropped the pod does not
-start. A cluster that admits no root containers, such as OpenShift with its
-default security context constraints, cannot run the image.
+With `readOnlyRootFilesystem: true` the pod does not start, and as root it
+does not get ready with all capabilities dropped either.
+
+#### Running without root
+
+The WordPress container and the init container also run as a user that is
+not root, as long as that user has group 0. Root stays the default; this is
+for a cluster that admits no root containers, such as OpenShift with its
+default security context constraints.
+
+```yaml
+containerPorts:
+  http: 8080            # NGINX listens there
+
+containerSecurityContext:
+  enabled: true
+  runAsUser: 33         # www-data, who owns the files of an existing installation
+  runAsGroup: 0         # the image writes its settings as a member of group 0
+  runAsNonRoot: true
+  capabilities:
+    drop: ["ALL"]
+```
+
+What changes with it:
+
+* **No process of the two containers is root, and none has a capability.**
+  NGINX, PHP-FPM and the init system run as the one user. Both containers
+  pass the `restricted` Pod Security Standard. The search sidecar keeps its
+  own user and gets group 0, to write its index directory; it, the metrics
+  exporter and the bundled MariaDB do not set what `restricted` asks for, so
+  a namespace that enforces that standard does not admit them yet.
+* **The port.** A user without capabilities binds a port below 1024 only
+  where the container runtime allows it, so NGINX listens on
+  `containerPorts.http`, here 8080. The Service, the Ingress and the probes
+  reach the container by the port's name and stay as they are.
+* **The volume of an existing installation** belongs to www-data, user 33.
+  With `runAsUser: 33` the pod takes it over as it is, and the way back to
+  root needs nothing either.
+* **Another user**, such as the one OpenShift picks from the project's
+  range, starts on a new volume whose top directory it can write:
+  `podSecurityContext` with its `fsGroup` sees to that where the storage
+  applies it, which NFS and hostPath volumes do not. The files of an
+  existing installation have to be writable for group 0 first, and what
+  that user creates stays its own when the release goes back to root.
+  Where the volume is not writable, the init container stops with a
+  message, and the WordPress container names in its log what will fail.
+* **Two settings fail the render**, because the container would stop while
+  it starts: a `runAsGroup` other than 0, and dropped capabilities while
+  `allowPrivilegeEscalation` is `true`.
+
+What it costs: as root, the container keeps PHP apart from the server.
+NGINX and PHP-FPM start as root and run PHP as www-data, which can neither
+write the NGINX configuration and the PHP settings nor signal NGINX. Without
+root every process is the same user, and that user writes those files while
+the container starts. Code that runs in PHP can then change what the
+PHP execution allowlist, the REST API hardening
+and the denied paths say, and have NGINX read it again. Such a change lasts
+until the container restarts, and the file-integrity watcher does not see
+it: it reads the volume, not the container's own filesystem. It takes code
+execution in PHP to make it, so it opens no way in; it removes a barrier
+behind the first one. Where root containers are allowed, the default with
+`enabled: true` is the stricter choice inside the container, and running
+without root the stricter one towards the node.
 
 <!-- #endregion security-context -->
 

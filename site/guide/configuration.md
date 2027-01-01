@@ -66,8 +66,9 @@ The default is `resourcesPreset: "micro"`.
 ## Security context
 
 Both security contexts are off by default (`enabled: false`), so the
-containers run as the image defines. Switched on, they add what the image can
-run with:
+containers run as the image defines, which is as root. Switched on, they add
+what the image can run with; with a user of group 0, the WordPress container
+runs without root:
 
 <!--@include: ../../chart/README.md#security-context-->
 

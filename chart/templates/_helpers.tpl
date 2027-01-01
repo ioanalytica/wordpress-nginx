@@ -707,6 +707,7 @@ Compile all warnings into a single message.
 {{- $messages := append $messages (include "wordpress.validateValues.phpExecutionAllowlist" .) -}}
 {{- $messages := append $messages (include "wordpress.validateValues.fim" .) -}}
 {{- $messages := append $messages (include "wordpress.validateValues.probes" .) -}}
+{{- $messages := append $messages (include "wordpress.validateValues.securityContext" .) -}}
 {{- $messages := without $messages "" -}}
 {{- $message := join "\n" $messages -}}
 {{- if $message -}}
@@ -800,6 +801,58 @@ wordpress: {{ $value }}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+"true" when the release asks for a WordPress container that does not run as
+root: containerSecurityContext is enabled and names another user than 0.
+Empty otherwise, also for a user the platform picks (OpenShift, with
+global.compatibility.openshift.adaptSecurityContext): the chart does not
+know that user, and the init container finds out by asking.
+*/}}
+{{- define "wordpress.runsWithoutRoot" -}}
+{{- if and .Values.containerSecurityContext.enabled (ne (toString .Values.containerSecurityContext.runAsUser) "0") (ne (toString .Values.containerSecurityContext.runAsUser) "<nil>") -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{/*
+Validate values of WordPress - a container security context without root
+
+The image runs as root by default and, since shinsenter/php 7.0.0, as any
+other user that has group 0: the start writes its settings as that user, to
+paths the image leaves writable for group 0. Two settings next to such a
+user give a container that stops while it starts, so they fail here, where
+the message can say why:
+
+- another group than 0: the entrypoint cannot write its settings and ends;
+- all capabilities dropped while privilege escalation is allowed:
+  s6-overlay's setuid helper then takes /run over as root and fails for
+  want of CAP_CHOWN. With allowPrivilegeEscalation false the helper is not
+  root and leaves /run as the image has it, writable for group 0.
+*/}}
+{{- define "wordpress.validateValues.securityContext" -}}
+{{- if include "wordpress.runsWithoutRoot" . -}}
+{{- $context := .Values.containerSecurityContext -}}
+{{- if ne (toString $context.runAsGroup) "0" }}
+wordpress: containerSecurityContext.runAsGroup
+    The container runs as the user {{ $context.runAsUser }}, not as root. The
+    image then needs group 0 to write its settings while it starts: set
+    containerSecurityContext.runAsGroup to 0.
+{{- end -}}
+{{- $drop := list -}}
+{{- if and (kindIs "map" $context.capabilities) (kindIs "slice" $context.capabilities.drop) -}}
+{{- range $context.capabilities.drop -}}
+{{- $drop = append $drop (upper (toString .)) -}}
+{{- end -}}
+{{- end -}}
+{{- if and (or (has "ALL" $drop) (has "CHOWN" $drop)) (ne (toString $context.allowPrivilegeEscalation) "false") }}
+wordpress: containerSecurityContext.allowPrivilegeEscalation
+    The container runs as the user {{ $context.runAsUser }} without the
+    capability CHOWN. It starts that way only with
+    containerSecurityContext.allowPrivilegeEscalation set to false.
 {{- end -}}
 {{- end -}}
 {{- end -}}
