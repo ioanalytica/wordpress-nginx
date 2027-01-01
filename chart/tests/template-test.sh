@@ -1114,6 +1114,16 @@ expect "none on the cache with its switches off" absent  "securityContext:" --sh
 # does not start with one it does not know, so the password's variable has
 # another name.
 expect "the cache gets no variable Dragonfly reads as a flag" absent "name: DFLY_" --show-only templates/dragonfly.yaml --set memcached.enabled=true
+# Dragonfly asks for no password on its Memcached listener: the chart starts
+# none, and WordPress is configured for Redis whatever externalCache.type is.
+expect "the cache has no Memcached listener"        absent  '- --memcached_port' --show-only templates/dragonfly.yaml --set memcached.enabled=true
+expect "nor a Memcached port"                       absent  '11211' --show-only templates/dragonfly.yaml --set memcached.enabled=true
+expect "WordPress reaches the bundled cache as redis" present 'wp total-cache option set objectcache.engine redis' --set memcached.enabled=true --set wordpressConfigureCache=true
+expect "at the bundled server's address"            present 'option set objectcache.redis.servers tst-wordpress-nginx-cache.' --set memcached.enabled=true --set wordpressConfigureCache=true
+expect "on the Redis port"                          present '.svc.cluster.local:6379 --type=string' --set memcached.enabled=true --set wordpressConfigureCache=true
+expect "and nothing is sent to the Memcached port"  absent  ':11211' --set memcached.enabled=true --set wordpressConfigureCache=true
+expect "also where the type says memcached"         absent  'option set objectcache.engine memcached' --set memcached.enabled=true --set wordpressConfigureCache=true --set externalCache.type=memcached
+expect "an external cache keeps its type"           present 'wp total-cache option set objectcache.engine memcached' --set wordpressConfigureCache=true --set externalCache.host=m --set externalCache.type=memcached
 expect "the cache reports whether it takes connections" present 'readinessProbe:' --show-only templates/dragonfly.yaml --set memcached.enabled=true
 expect "its password reaches the flag by another name" present '--requirepass=$(CACHE_PASSWORD)' --show-only templates/dragonfly.yaml --set memcached.enabled=true
 check  "the default security contexts"           "${ALL_WORKLOADS[@]}"

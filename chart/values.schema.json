@@ -3486,7 +3486,7 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "description": "Deploy an internal Dragonfly cache server (serves both Redis and Memcached protocols)",
+          "description": "Deploy an internal Dragonfly cache server, reached over the Redis protocol with a password",
           "type": [
             "boolean",
             "integer",
@@ -3716,7 +3716,7 @@
       "type": "object",
       "properties": {
         "type": {
-          "description": "External cache server type. Can be one of memcached (default) and redis",
+          "description": "External cache server type. Can be one of memcached (default) and redis. Not used for the internal cache server, which is always reached as redis",
           "type": [
             "string",
             "number"

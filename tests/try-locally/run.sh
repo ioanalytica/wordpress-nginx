@@ -466,6 +466,19 @@ out="$(page_out "## 7. " 1)"
 echo "$out"
 expect "the cache server holds keys" '^[1-9][0-9]*$' "$(sed -n 1p <<<"$out")"
 expect "without its password the cache server answers with a refusal" '^NOAUTH ' "$(sed -n 2p <<<"$out")"
+# The Redis port is the only way in. Dragonfly asks for no password on its
+# Memcached port, so the chart must not have it listen there: from the
+# WordPress pod, which the cache is open to, nothing answers on 11211, and
+# the same probe finds the Redis port. The page does not show this.
+cache_host="$PAGE_RELEASE-wordpress-nginx-cache"
+# cache_port PORT - whether the cache server's Service takes a connection on PORT.
+cache_port() {
+  kubectl -n "$PAGE_NAMESPACE" exec "deployment/$PAGE_RELEASE-wordpress-nginx" -c wordpress -- \
+    php -r '$s = @fsockopen($argv[1], (int) $argv[2], $e, $m, 5); exit($s ? 0 : 1);' "$cache_host" "$1"
+}
+cache_port 6379 || fail "the WordPress pod cannot connect to the cache server's Redis port"
+if cache_port 11211; then fail "the cache server takes connections on the Memcached port, where it asks for no password"; fi
+echo "ok:   the cache server listens on the Redis port and not on the Memcached port"
 # The keys are WordPress's, written now: emptied, the server has keys again
 # after one request to the site. The page does not show this.
 cache="deployment/$PAGE_RELEASE-wordpress-nginx-cache"

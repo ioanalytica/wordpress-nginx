@@ -244,11 +244,7 @@ Return the cache port
 */}}
 {{- define "wordpress.cachePort" -}}
 {{- if .Values.memcached.enabled }}
-    {{- if eq .Values.externalCache.type "redis" -}}
-        {{- printf "6379" -}}
-    {{- else -}}
-        {{- printf "11211" -}}
-    {{- end -}}
+    {{- printf "6379" -}}
 {{- else -}}
     {{- printf "%d" (.Values.externalCache.port | int ) -}}
 {{- end -}}
@@ -262,7 +258,9 @@ Return and validate the cache type
 {{- if not (has .Values.externalCache.type $validCacheTypes) -}}
     {{- fail (printf "externalCache.type must be one of %v" $validCacheTypes) -}}
 {{- end -}}
-{{- printf "%s" .Values.externalCache.type -}}
+{{- /* The bundled server is reached over the Redis protocol, the one on
+       which it asks for its password. */ -}}
+{{- ternary "redis" .Values.externalCache.type .Values.memcached.enabled -}}
 {{- end -}}
 
 {{/*

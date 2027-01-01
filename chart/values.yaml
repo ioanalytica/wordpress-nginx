@@ -1819,11 +1819,13 @@ externalDatabase:
   ##
   existingSecret: ""
 ## Internal cache server (Dragonfly)
-## Deploys a Dragonfly instance that serves both Redis and Memcached protocols.
+## Deploys a Dragonfly instance. WordPress reaches it over the Redis protocol,
+## on which the server asks for its password; its Memcached listener, which
+## asks for none, is not started.
 ## To use an external cache server, set memcached.enabled=false and configure `externalCache.*`.
 ##
 memcached:
-  ## @param memcached.enabled Deploy an internal Dragonfly cache server (serves both Redis and Memcached protocols)
+  ## @param memcached.enabled Deploy an internal Dragonfly cache server, reached over the Redis protocol with a password
   ##
   enabled: false
   ## @param memcached.image Dragonfly container image
@@ -1892,7 +1894,7 @@ memcached:
 ## All of these values are only used if `memcached.enabled=false`
 ##
 externalCache:
-  ## @param externalCache.type External cache server type. Can be one of memcached (default) and redis
+  ## @param externalCache.type External cache server type. Can be one of memcached (default) and redis. Not used for the internal cache server, which is always reached as redis
   ##
   type: memcached
   ## @param externalCache.host External cache server host

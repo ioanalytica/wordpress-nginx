@@ -256,9 +256,8 @@ NOAUTH Authentication required.
 ```
 
 The number of keys differs from run to run; without the password the server
-answers nothing but the refusal. Dragonfly speaks the Redis and the Memcached
-protocol on one set of keys: the plugin writes over the one the chart
-configures, `externalCache.type`, and `redis-cli` counts over the other.
+answers nothing but the refusal. The plugin reaches the server over the
+Redis protocol, the only one the chart has it listen on.
 
 ## Clean up
 

@@ -12,7 +12,7 @@ A production-ready Helm chart for deploying WordPress with NGINX on Kubernetes. 
 
 - **NGINX** as web server (instead of Apache) with PHP-FPM
 - **Internal or external MariaDB** database
-- **Internal Dragonfly** cache server (serves both Redis and Memcached protocols) or external cache
+- **Internal Dragonfly** cache server, reached over the Redis protocol with a generated password, or external cache (Redis or Memcached)
 - **W3 Total Cache** auto-configuration for object and database caching
 - **Full-text search sidecar** ([wordpress-idx](https://github.com/ioanalytica/wordpress-idx)) with FlexSearch-based API
 - **Prometheus metrics** via NGINX exporter sidecar
@@ -195,7 +195,7 @@ needs longer, raise the limit and give the probes that time as well, with
 
 <!-- #region cache -->
 
-The chart can deploy an internal [Dragonfly](https://www.dragonflydb.io/) instance (which serves both Redis and Memcached protocols simultaneously) or connect to an external cache server.
+The chart can deploy an internal [Dragonfly](https://www.dragonflydb.io/) instance or connect to an external cache server, over the Redis or the Memcached protocol.
 
 > **`wordpressConfigureCache` configures, it does not install.** Since
 > 7.1.0-9 the cache configuration script only runs when W3 Total Cache is
@@ -232,9 +232,12 @@ memcached:
     size: 1Gi
 
 wordpressConfigureCache: true
-externalCache:
-  type: redis  # or memcached - determines which protocol to use
 ```
+
+WordPress reaches the internal server over the Redis protocol, whatever
+`externalCache.type` says: that is where Dragonfly asks for the password.
+On its Memcached listener it asks for none, so the chart does not start that
+listener, and the server's Service has the Redis port alone.
 
 #### External Cache
 
@@ -1182,6 +1185,7 @@ WordPress pod as root.
   * **A release that set `containerSecurityContext.enabled: true` and nothing else** ran as root within a context and runs without root now. To stay as it was, it sets `runAsUser: 0`, `runAsNonRoot: false` and `capabilities.drop: []`.
   * **Hooks and scripts of your own that need root** (`customPostInitScripts`, a `lifecycleHooks` command, `kubectl exec` habits such as `chown` or installing a package) run as www-data now.
   * **A cache server with a persistent volume on storage that does not apply `fsGroup`** (NFS, hostPath) may find a data directory that root owns: it then starts with the snapshot it can read and cannot write a new one. Hand the directory to user 999, or run the cache as before with `memcached.containerSecurityContext.enabled: false`.
+  * **The bundled cache server is reached over the Redis protocol only.** Its Memcached port (11211) is gone from the container and the Service, and W3 Total Cache is configured for Redis at the next start, also where `externalCache.type` is `memcached`, the default. Anything of your own that used port 11211 of the bundled server has to use 6379 with the password.
   * **To keep WordPress as root**, set `containerSecurityContext.enabled: false`; "Running as root" under Security Context has both ways and what they differ in.
 * **The bundled cache server starts again.** With `memcached.enabled: true` it did not start on 7.2.4 to 7.2.7. A release that has it enabled gets a running cache with this version, and the value can be switched on for a release that is already installed.
 * **With `wordpressConfigureCache`, the chart switches W3 Total Cache's own HTTP compression off at every start**, and the object cache and the database cache take effect at the first start. Nothing to do: NGINX in the image compresses. A release that set the plugin's compression on by hand finds it off again.

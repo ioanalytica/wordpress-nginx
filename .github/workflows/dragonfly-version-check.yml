@@ -90,11 +90,11 @@ jobs:
           echo "New Dragonfly release available: $current -> $latest"
           echo "update=true" >> "$GITHUB_OUTPUT"
 
-      # The chart passes --requirepass and --memcached_port to Dragonfly. Both
-      # have been through deprecation sweeps upstream, so the bump is only
-      # proposed when the new image still accepts them and comes up on both
-      # ports. A PR that merely compiles is not worth opening here.
-      - name: Verify the new image still supports the flags the chart passes
+      # The chart passes --requirepass to Dragonfly. The flag has been through
+      # a deprecation sweep upstream, so the bump is only proposed when the
+      # new image still accepts it and comes up on the Redis port. A PR that
+      # merely compiles is not worth opening here.
+      - name: Verify the new image still supports the flag the chart passes
         if: steps.cmp.outputs.update == 'true'
         env:
           NEW: ${{ steps.upstream.outputs.latest }}
@@ -106,24 +106,24 @@ jobs:
           # wins over a matching grep, so piping it straight into grep reports
           # every flag as missing. Capture the output once, then match.
           help=$(docker run --rm "$image" --help 2>&1 || true)
-          for flag in requirepass memcached_port; do
+          for flag in requirepass; do
             if ! printf '%s\n' "$help" | grep -q -- "--${flag}"; then
               echo "::error::${image} no longer accepts --${flag}; bump needs manual review"
               exit 1
             fi
           done
           docker run -d --name dfcheck --ulimit memlock=-1 "$image" \
-            --requirepass=ci-check --memcached_port=11211 >/dev/null
+            --requirepass=ci-check >/dev/null
           # Up to v2.0 Dragonfly listens on 0.0.0.0. From v2.1 on it binds ::
-          # without --bind, one listener for IPv4 and IPv6, and logs :::11211.
+          # without --bind, one listener for IPv4 and IPv6, and logs :::6379.
           for _ in $(seq 1 30); do
-            if docker logs dfcheck 2>&1 | grep -qE 'listening on (0\.0\.0\.0|::|\[::\]):11211$'; then ok=1; break; fi
+            if docker logs dfcheck 2>&1 | grep -qE 'listening on (0\.0\.0\.0|::|\[::\]):6379$'; then ok=1; break; fi
             sleep 1
           done
           docker logs dfcheck 2>&1 | tail -20
           docker rm -f dfcheck >/dev/null
           if [ "${ok:-0}" != "1" ]; then
-            echo "::error::${image} did not come up on the memcached port with the chart's flags"
+            echo "::error::${image} did not come up on the Redis port with the chart's flag"
             exit 1
           fi
 
@@ -162,6 +162,6 @@ jobs:
 
             Only `memcached.image` in `chart/values.yaml`, its default in `chart/values.schema.json` and its entry in the images list of `chart/Chart.yaml` changed. The chart version is deliberately left alone — fold this into the next release rather than cutting one for it.
 
-            Verified before opening this PR: the new image still accepts `--requirepass` and `--memcached_port`, and comes up listening on the memcached port with the flags the chart passes.
+            Verified before opening this PR: the new image still accepts `--requirepass`, and comes up listening on the Redis port with the flag the chart passes.
 
             Release notes: https://github.com/dragonflydb/dragonfly/releases/tag/${{ steps.upstream.outputs.tag }}

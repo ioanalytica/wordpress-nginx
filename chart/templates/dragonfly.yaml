@@ -45,10 +45,6 @@ spec:
       protocol: TCP
       port: 6379
       targetPort: redis
-    - name: memcached
-      protocol: TCP
-      port: 11211
-      targetPort: memcached
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -94,8 +90,9 @@ spec:
           {{- end }}
           command:
             - dragonfly
+            # No --memcached_port: Dragonfly asks for the password on the Redis
+            # protocol only, so the Memcached listener stays closed.
             - --requirepass=$(CACHE_PASSWORD)
-            - --memcached_port=11211
           env:
             # Not a name that starts with DFLY_: Dragonfly reads every such
             # variable as one of its flags and stops at one it does not know.
@@ -107,9 +104,6 @@ spec:
           ports:
             - name: redis
               containerPort: 6379
-              protocol: TCP
-            - name: memcached
-              containerPort: 11211
               protocol: TCP
           # Without these the pod counts as ready the moment the container
           # exists, whether or not the server came up.
