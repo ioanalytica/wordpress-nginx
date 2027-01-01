@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 7.2.7
 
 * **The image is built on shinsenter/php 7.0.0** (a 6.x build before) and the current Alpine 3.25 packages, SQLite 3.54.1-r2 among them (CVE-2026-154739, CVE-2026-154740). The container starts as root as before, and values and templates are unchanged; every pod restarts once with the upgrade. Upgrading is recommended. What changes in the image:
   * `su-exec` no longer carries the setuid bit: only a process that is root already changes its user with it. The start, the chart's application hooks and `wp` in a `kubectl exec` shell run as before.
