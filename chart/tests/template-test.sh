@@ -1114,16 +1114,55 @@ expect "none on the cache with its switches off" absent  "securityContext:" --sh
 # does not start with one it does not know, so the password's variable has
 # another name.
 expect "the cache gets no variable Dragonfly reads as a flag" absent "name: DFLY_" --show-only templates/dragonfly.yaml --set memcached.enabled=true
-# Dragonfly asks for no password on its Memcached listener: the chart starts
-# none, and WordPress is configured for Redis whatever externalCache.type is.
-expect "the cache has no Memcached listener"        absent  '- --memcached_port' --show-only templates/dragonfly.yaml --set memcached.enabled=true
-expect "nor a Memcached port"                       absent  '11211' --show-only templates/dragonfly.yaml --set memcached.enabled=true
-expect "WordPress reaches the bundled cache as redis" present 'wp total-cache option set objectcache.engine redis' --set memcached.enabled=true --set wordpressConfigureCache=true
-expect "at the bundled server's address"            present 'option set objectcache.redis.servers tst-wordpress-nginx-cache.' --set memcached.enabled=true --set wordpressConfigureCache=true
-expect "on the Redis port"                          present '.svc.cluster.local:6379 --type=string' --set memcached.enabled=true --set wordpressConfigureCache=true
-expect "and nothing is sent to the Memcached port"  absent  ':11211' --set memcached.enabled=true --set wordpressConfigureCache=true
-expect "also where the type says memcached"         absent  'option set objectcache.engine memcached' --set memcached.enabled=true --set wordpressConfigureCache=true --set externalCache.type=memcached
-expect "an external cache keeps its type"           present 'wp total-cache option set objectcache.engine memcached' --set wordpressConfigureCache=true --set externalCache.host=m --set externalCache.type=memcached
+# Dragonfly asks for its password on the Redis protocol and has none on the
+# Memcached protocol: the Memcached listener runs only where externalCache.type
+# asks for it, and a NetworkPolicy admits the WordPress pods alone.
+cache_mc=(--set memcached.enabled=true --set wordpressConfigureCache=true)
+cache_rd=("${cache_mc[@]}" --set externalCache.type=redis)
+expect "type memcached: the Memcached listener runs"  present 'memcached_port=11211' --show-only templates/dragonfly.yaml "${cache_mc[@]}"
+expect "and WordPress uses that protocol"             present 'wp total-cache option set objectcache.engine memcached' "${cache_mc[@]}"
+expect "on the Memcached port"                        present '.svc.cluster.local:11211 --type=string' "${cache_mc[@]}"
+expect "type redis: no Memcached listener"            absent  'memcached_port' --show-only templates/dragonfly.yaml "${cache_rd[@]}"
+expect "nor a Memcached port anywhere"                absent  '11211' "${cache_rd[@]}"
+expect "and WordPress uses Redis"                     present 'wp total-cache option set objectcache.engine redis' "${cache_rd[@]}"
+expect "on the Redis port"                            present '.svc.cluster.local:6379 --type=string' "${cache_rd[@]}"
+# cache_policy ARGS... - the cache's NetworkPolicy on one line: the pods it
+# selects, its policy types, the ports it opens and the pods it admits.
+cache_policy() {
+    helm template tst "$CHART" "$@" 2>/dev/null | python3 -c '
+import sys, yaml
+found = [d for d in yaml.safe_load_all(sys.stdin)
+         if d and d.get("kind") == "NetworkPolicy" and d["metadata"]["name"].endswith("-cache")]
+if not found:
+    print("none")
+    sys.exit()
+spec = found[0]["spec"]
+rule, = spec["ingress"]
+peer, = rule["from"]
+names = lambda labels: ",".join("%s=%s" % (k.rsplit("/", 1)[-1], v) for k, v in sorted(labels.items()))
+print("selects", names(spec["podSelector"]["matchLabels"]), "types", ",".join(spec["policyTypes"]),
+      "ports", ",".join(str(p["port"]) for p in rule["ports"]), "from", names(peer["podSelector"]["matchLabels"]))
+' 2>/dev/null || echo "render failed"
+}
+# cache_policy_is <desc> <expected line> <helm args...>
+cache_policy_is() {
+    local desc="$1" expected="$2" got; shift 2
+    got="$(cache_policy "$@")"
+    if [ "$got" = "$expected" ]; then
+        echo "ok:   $desc"
+    else
+        echo "FAIL: $desc — the cache policy is '$got', expected '$expected'"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+cache_policy_is "the cache admits the WordPress pods alone, on both ports" \
+    "selects instance=tst,name=wordpress-nginx-cache types Ingress ports 6379,11211 from instance=tst,name=wordpress-nginx" "${cache_mc[@]}"
+cache_policy_is "with type redis on the Redis port alone" \
+    "selects instance=tst,name=wordpress-nginx-cache types Ingress ports 6379 from instance=tst,name=wordpress-nginx" "${cache_rd[@]}"
+cache_policy_is "no cache policy with networkPolicy off" "none" "${cache_mc[@]}" --set networkPolicy.enabled=false
+cache_policy_is "nor without the cache"                  "none"
+check "the cache with its policy, type memcached" "${cache_mc[@]}"
+check "the cache with its policy, type redis"     "${cache_rd[@]}"
 expect "the cache reports whether it takes connections" present 'readinessProbe:' --show-only templates/dragonfly.yaml --set memcached.enabled=true
 expect "its password reaches the flag by another name" present '--requirepass=$(CACHE_PASSWORD)' --show-only templates/dragonfly.yaml --set memcached.enabled=true
 check  "the default security contexts"           "${ALL_WORKLOADS[@]}"

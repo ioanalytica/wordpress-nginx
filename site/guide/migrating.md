@@ -66,7 +66,8 @@ group 0; see [Configuration](/guide/configuration#security-context).
 
 - **`memcached.enabled`** deploys [Dragonfly](https://www.dragonflydb.io/),
   which serves the Memcached and the Redis protocol, instead of a Memcached
-  server. `externalCache.type` chooses the protocol WordPress uses.
+  server. `externalCache.type` chooses the protocol WordPress uses; with
+  `redis`, the server's Memcached listener stays off.
 - **`mariadb.enabled`** deploys one MariaDB server from the MariaDB project's
   image (`mariadb.image`) instead of a subchart.
 - **`wordpressConfigureCache`** configures W3 Total Cache only where the

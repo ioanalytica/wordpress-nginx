@@ -466,22 +466,39 @@ out="$(page_out "## 7. " 1)"
 echo "$out"
 expect "the cache server holds keys" '^[1-9][0-9]*$' "$(sed -n 1p <<<"$out")"
 expect "without its password the cache server answers with a refusal" '^NOAUTH ' "$(sed -n 2p <<<"$out")"
-# The Redis port is the only way in. Dragonfly asks for no password on its
-# Memcached port, so the chart must not have it listen there: from the
-# WordPress pod, which the cache is open to, nothing answers on 11211, and
-# the same probe finds the Redis port. The page does not show this.
+# Who reaches the cache server. With the page's values WordPress uses the
+# Memcached protocol, on which Dragonfly has no password, so the chart's
+# NetworkPolicy has to keep every other pod out. The page does not show this.
+cache="deployment/$PAGE_RELEASE-wordpress-nginx-cache"
 cache_host="$PAGE_RELEASE-wordpress-nginx-cache"
-# cache_port PORT - whether the cache server's Service takes a connection on PORT.
-cache_port() {
-  kubectl -n "$PAGE_NAMESPACE" exec "deployment/$PAGE_RELEASE-wordpress-nginx" -c wordpress -- \
-    php -r '$s = @fsockopen($argv[1], (int) $argv[2], $e, $m, 5); exit($s ? 0 : 1);' "$cache_host" "$1"
+# cache_listens PORT - whether something in the cache server's own pod listens
+# on PORT, asked on its loopback address, where no policy is in the way.
+cache_listens() {
+  kubectl -n "$PAGE_NAMESPACE" exec "$cache" -- bash -c '(exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null' _ "$1"
 }
-cache_port 6379 || fail "the WordPress pod cannot connect to the cache server's Redis port"
-if cache_port 11211; then fail "the cache server takes connections on the Memcached port, where it asks for no password"; fi
-echo "ok:   the cache server listens on the Redis port and not on the Memcached port"
+cache_listens 6379 || fail "the cache server does not listen on its Redis port"
+cache_listens 11211 || fail "the cache server does not listen on its Memcached port"
+echo "ok:   the cache server listens on the Redis and the Memcached port"
+kubectl -n "$PAGE_NAMESPACE" exec "deployment/$PAGE_RELEASE-wordpress-nginx" -c wordpress -- \
+  php -r '$s = @fsockopen($argv[1], 11211, $e, $m, 5); exit($s ? 0 : 1);' "$cache_host" \
+  || fail "the WordPress pod cannot connect to the cache server's Memcached port"
+echo "ok:   the WordPress pod reaches the cache server"
+# neighbour_reaches HOST PORT - whether the database pod, a pod of the release
+# that is not WordPress, gets a connection to HOST:PORT within five seconds.
+neighbour_reaches() {
+  kubectl -n "$PAGE_NAMESPACE" exec "deployment/$PAGE_RELEASE-wordpress-nginx-mariadb" -- \
+    timeout 5 bash -c '(exec 3<>"/dev/tcp/$1/$2") 2>/dev/null' _ "$1" "$2"
+}
+# The probe itself works from there: the site's Service answers it.
+neighbour_reaches "$PAGE_RELEASE-wordpress-nginx" 80 || fail "the database pod cannot connect to the site, so its probe proves nothing"
+for port in 11211 6379; do
+  if neighbour_reaches "$cache_host" "$port"; then
+    fail "a pod that is not WordPress reaches the cache server on port $port"
+  fi
+done
+echo "ok:   another pod of the release reaches the site, and the cache server on neither port"
 # The keys are WordPress's, written now: emptied, the server has keys again
 # after one request to the site. The page does not show this.
-cache="deployment/$PAGE_RELEASE-wordpress-nginx-cache"
 cache_pw="$(kubectl -n "$PAGE_NAMESPACE" get secret "$PAGE_RELEASE-wordpress-nginx" -o jsonpath='{.data.cache-password}' | base64 -d)"
 [ -n "$cache_pw" ] || fail "the release's Secret holds no cache password"
 # cache_cli ARGS... - redis-cli in the cache server's container, with its password.

@@ -3486,7 +3486,7 @@
       "type": "object",
       "properties": {
         "enabled": {
-          "description": "Deploy an internal Dragonfly cache server, reached over the Redis protocol with a password",
+          "description": "Deploy an internal Dragonfly cache server, which speaks the Redis protocol and, where `externalCache.type` is `memcached`, the Memcached protocol",
           "type": [
             "boolean",
             "integer",
@@ -3716,7 +3716,7 @@
       "type": "object",
       "properties": {
         "type": {
-          "description": "External cache server type. Can be one of memcached (default) and redis. Not used for the internal cache server, which is always reached as redis",
+          "description": "Cache server type, and with it the protocol WordPress uses. Can be one of memcached (default) and redis. With the internal cache server, redis leaves its Memcached listener off",
           "type": [
             "string",
             "number"

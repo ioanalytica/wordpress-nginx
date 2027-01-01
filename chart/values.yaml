@@ -1819,13 +1819,16 @@ externalDatabase:
   ##
   existingSecret: ""
 ## Internal cache server (Dragonfly)
-## Deploys a Dragonfly instance. WordPress reaches it over the Redis protocol,
-## on which the server asks for its password; its Memcached listener, which
-## asks for none, is not started.
+## Deploys a Dragonfly instance, which speaks the Redis and the Memcached
+## protocol. `externalCache.type` chooses the one WordPress uses. On the Redis
+## protocol the server asks for its password; on the Memcached protocol
+## Dragonfly has none, so that listener runs only where the type is
+## `memcached`, and with `networkPolicy.enabled` a NetworkPolicy admits the
+## release's WordPress pods to the server and no other pod.
 ## To use an external cache server, set memcached.enabled=false and configure `externalCache.*`.
 ##
 memcached:
-  ## @param memcached.enabled Deploy an internal Dragonfly cache server, reached over the Redis protocol with a password
+  ## @param memcached.enabled Deploy an internal Dragonfly cache server, which speaks the Redis protocol and, where `externalCache.type` is `memcached`, the Memcached protocol
   ##
   enabled: false
   ## @param memcached.image Dragonfly container image
@@ -1891,10 +1894,11 @@ memcached:
       type: "RuntimeDefault"
 
 ## External Cache Configuration
-## All of these values are only used if `memcached.enabled=false`
+## `externalCache.type` also applies to the internal cache server; the other
+## values are only used if `memcached.enabled=false`
 ##
 externalCache:
-  ## @param externalCache.type External cache server type. Can be one of memcached (default) and redis. Not used for the internal cache server, which is always reached as redis
+  ## @param externalCache.type Cache server type, and with it the protocol WordPress uses. Can be one of memcached (default) and redis. With the internal cache server, redis leaves its Memcached listener off
   ##
   type: memcached
   ## @param externalCache.host External cache server host
