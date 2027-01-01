@@ -1,13 +1,13 @@
 # wordpress-nginx in a throwaway k3d cluster: WordPress, the bundled MariaDB,
-# the search sidecar and the file-integrity watcher on one node, with nothing
-# outside the cluster. The steps are in README.md, next to this file.
+# the bundled cache server, the search sidecar and the file-integrity watcher
+# on one node, with nothing outside the cluster. The steps are in README.md, next to this file.
 #
 # Written for the release "demo" in the namespace "wordpress", on a k3d
 # cluster whose load balancer maps port 8080 of the host to Traefik
 # (k3d cluster create ... -p "127.0.0.1:8080:80@loadbalancer").
 #
-# No password is set here. The chart generates the WordPress and MariaDB
-# passwords and keeps them in the release's Secret; the install command of
+# No password is set here. The chart generates the WordPress, MariaDB and
+# cache passwords and keeps them in the release's Secret; the install command of
 # the page generates the key of the reindex endpoint.
 #
 # The site's files and its database live in the k3d node container: deleting
@@ -32,6 +32,18 @@ ingress:
   enabled: true
   ingressClassName: traefik
   hostname: localhost
+
+# The bundled cache server, a Dragonfly in a pod of its own, and W3 Total
+# Cache in WordPress set up to keep its database, object and page cache
+# there. The chart configures the plugin and hands it the cache's generated
+# password, but does not install it: that is the plugin list below. The list
+# replaces the chart's default, so Two Factor is named again.
+memcached:
+  enabled: true
+wordpressConfigureCache: true
+wordpressPreinstallPlugins:
+  - name: two-factor
+  - name: w3-total-cache
 
 # The full-text search sidecar (wordpress-idx) in the WordPress pod. Its
 # index lives on the site's volume.

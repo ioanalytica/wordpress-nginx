@@ -945,13 +945,7 @@ spec:
         - name: idx
           image: {{ include "wordpress.idx.image" . }}
           imagePullPolicy: {{ .Values.idx.image.pullPolicy | quote }}
-          {{- if include "wordpress.runsWithoutRoot" . }}
-          # The init container cannot hand the index directory to the
-          # sidecar's user without root. It leaves the directory writable
-          # for group 0, and the sidecar keeps its user and gets that group.
-          securityContext:
-            runAsGroup: 0
-          {{- end }}
+          {{- include "wordpress.idx.securityContext" . | nindent 10 }}
           env:
             - name: DB_HOST
               value: {{ include "wordpress.databaseHost" . | quote }}

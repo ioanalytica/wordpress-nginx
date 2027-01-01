@@ -915,3 +915,25 @@ wordpress: cache
        externalCache.port=CACHE_SERVER_PORT
 {{- end -}}
 {{- end -}}
+
+{{/*
+Security context of the search sidecar
+
+The values give the sidecar's own context. Where the WordPress container runs
+without root, the init container cannot hand the index directory to the
+sidecar's user: it leaves the directory writable for group 0, and the sidecar
+keeps its user and gets that group here, also when its own context is off.
+*/}}
+{{- define "wordpress.idx.securityContext" -}}
+{{- $withoutRoot := include "wordpress.runsWithoutRoot" . -}}
+{{- if .Values.idx.containerSecurityContext.enabled -}}
+{{- $secContext := deepCopy .Values.idx.containerSecurityContext -}}
+{{- if $withoutRoot -}}
+{{- $_ := set $secContext "runAsGroup" 0 -}}
+{{- end -}}
+securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" $secContext "context" $) | nindent 2 }}
+{{- else if $withoutRoot -}}
+securityContext:
+  runAsGroup: 0
+{{- end -}}
+{{- end -}}

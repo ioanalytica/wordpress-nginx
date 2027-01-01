@@ -33,7 +33,7 @@ Go through the lists below instead of relying on an error.
 | `allowOverrideNone`, `htaccessPersistenceEnabled`, `customHTAccessCM` | NGINX reads no `.htaccess`. Directories a plugin protects that way are closed with `nginx.deniedPaths`; the chart reports the files it finds. See [Denied paths and .htaccess](/security/denied-paths). |
 | `volumePermissions` | Removed. |
 | `multisite` | Not read. The chart runs one site per Helm release and does not set up WordPress Multisite; give every site a release of its own. |
-| `containerPorts.https`, `service.ports.https`, `service.httpsTargetPort`, `service.nodePorts.https` | Not read. The pod has no HTTPS port: the image serves HTTP on port 80 only, and TLS ends at the Ingress. The notes after an install name the ones a values file still sets. |
+| `containerPorts.https`, `service.ports.https`, `service.httpsTargetPort`, `service.nodePorts.https` | Not read. The pod has no HTTPS port: the image serves HTTP only, on `containerPorts.http` (8080 by default), and TLS ends at the Ingress. The notes after an install name the ones a values file still sets. |
 | `usePasswordFiles` | Not supported; credentials reach the containers through environment variables sourced from Secrets. |
 | `mariadb.architecture` | The bundled MariaDB is a single server. For replication, run the database outside the chart and set `externalDatabase`. |
 | `memcached.auth.*`, `memcached.service.*` | The bundled cache is Dragonfly and always has a password: `memcached.password` or `memcached.existingSecret`. See [Cache](/features/cache). |
@@ -46,11 +46,9 @@ Go through the lists below instead of relying on an error.
 |---|---|---|
 | `mariadb.auth.database`, `externalDatabase.database` | `bitnami_wordpress` | `wordpress` |
 | `mariadb.auth.username`, `externalDatabase.user` | `bn_wordpress` | `wp_user` |
-| `containerPorts.http` | `8080` | `80` |
-| `podSecurityContext.enabled`, `containerSecurityContext.enabled` | `true` | `false` |
-| `containerSecurityContext.runAsUser`, `.runAsGroup` | `1001` | `0` |
-| `containerSecurityContext.runAsNonRoot`, `.readOnlyRootFilesystem` | `true` | `false` |
-| `containerSecurityContext.capabilities.drop` | `["ALL"]` | `[]` |
+| `containerSecurityContext.runAsUser`, `.runAsGroup` | `1001` | `33`, `0` |
+| `podSecurityContext.fsGroup` | `1001` | `33` |
+| `containerSecurityContext.readOnlyRootFilesystem` | `true` | `false` |
 | `readinessProbe.httpGet.path`, `startupProbe.httpGet.path` | `/wp-login.php` | `/healthz.php` |
 | `image.pullPolicy` | `IfNotPresent` | `Always` |
 | `metrics.image` | an Apache exporter | `nginx/nginx-prometheus-exporter` |
@@ -62,13 +60,14 @@ by the changed defaults; one that relied on them is. One that carries the
 Bitnami chart's container security context (user 1001, `runAsNonRoot`, a
 read-only root filesystem, all capabilities dropped) does not start here: the
 image needs a writable root filesystem, and a user that is not root needs
-group 0; see [Configuration](/guide/configuration#running-without-root).
+group 0; see [Configuration](/guide/configuration#security-context).
 
 ## Same key, different meaning
 
 - **`memcached.enabled`** deploys [Dragonfly](https://www.dragonflydb.io/),
   which serves the Memcached and the Redis protocol, instead of a Memcached
-  server. `externalCache.type` chooses the protocol WordPress uses.
+  server. `externalCache.type` chooses the protocol WordPress uses; with
+  `redis`, the server's Memcached listener stays off.
 - **`mariadb.enabled`** deploys one MariaDB server from the MariaDB project's
   image (`mariadb.image`) instead of a subchart.
 - **`wordpressConfigureCache`** configures W3 Total Cache only where the

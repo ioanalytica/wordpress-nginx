@@ -65,18 +65,16 @@ The default is `resourcesPreset: "micro"`.
 
 ## Security context
 
-Both security contexts are off by default (`enabled: false`), so the
-containers run as the image defines, which is as root. Switched on, they add
-what the image can run with; with a user of group 0, the WordPress container
-runs without root:
+Every container of a release has a security context by default, and none
+runs as root:
 
 <!--@include: ../../chart/README.md#security-context-->
 
-::: warning Released chart versions up to 7.1.408
-There the defaults of `containerSecurityContext` were those of the Bitnami
-chart (user 1001, `runAsNonRoot`, a read-only root filesystem, all
-capabilities dropped), and a pod with `enabled: true` did not start. On such
-a version, set `runAsUser: 0`, `runAsGroup: 0`, `runAsNonRoot: false`,
-`readOnlyRootFilesystem: false` and `capabilities.drop: []` next to
-`enabled: true`.
+::: warning Released chart versions up to 7.2.7
+There root was the default: both security contexts of the WordPress pod were
+off, NGINX listened on port 80, and the sidecar, the exporter, MariaDB and
+the cache had no context of their own. [Upgrading](/operations/upgrading) says
+what to check when such a release moves on. Up to 7.1.408 the defaults of
+`containerSecurityContext` were those of the Bitnami chart (user 1001, a
+read-only root filesystem), and a pod with `enabled: true` did not start.
 :::

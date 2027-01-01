@@ -45,10 +45,12 @@ spec:
       protocol: TCP
       port: 6379
       targetPort: redis
+    {{- if eq (include "wordpress.cacheType" .) "memcached" }}
     - name: memcached
       protocol: TCP
       port: 11211
       targetPort: memcached
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -83,15 +85,29 @@ spec:
       {{- if .Values.tolerations }}
       tolerations: {{- include "common.tplvalues.render" (dict "value" .Values.tolerations "context" $) | nindent 8 }}
       {{- end }}
+      {{- if .Values.memcached.podSecurityContext.enabled }}
+      securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.memcached.podSecurityContext "context" $) | nindent 8 }}
+      {{- end }}
       containers:
         - name: dragonfly
           image: {{ .Values.memcached.image }}
+          {{- if .Values.memcached.containerSecurityContext.enabled }}
+          securityContext: {{- include "common.compatibility.renderSecurityContext" (dict "secContext" .Values.memcached.containerSecurityContext "context" $) | nindent 12 }}
+          {{- end }}
           command:
             - dragonfly
-            - --requirepass=$(DFLY_PASSWORD)
+            # Dragonfly asks for the password on the Redis protocol and has
+            # none on the Memcached protocol. The Memcached listener runs
+            # only where externalCache.type asks for that protocol; who
+            # reaches the server is then up to the NetworkPolicy below.
+            - --requirepass=$(CACHE_PASSWORD)
+            {{- if eq (include "wordpress.cacheType" .) "memcached" }}
             - --memcached_port=11211
+            {{- end }}
           env:
-            - name: DFLY_PASSWORD
+            # Not a name that starts with DFLY_: Dragonfly reads every such
+            # variable as one of its flags and stops at one it does not know.
+            - name: CACHE_PASSWORD
               valueFrom:
                 secretKeyRef:
                   name: {{ include "wordpress.secretName" . }}
@@ -100,9 +116,22 @@ spec:
             - name: redis
               containerPort: 6379
               protocol: TCP
+            {{- if eq (include "wordpress.cacheType" .) "memcached" }}
             - name: memcached
               containerPort: 11211
               protocol: TCP
+            {{- end }}
+          # Without these the pod counts as ready the moment the container
+          # exists, whether or not the server came up.
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: redis
+            initialDelaySeconds: 15
+            periodSeconds: 20
           volumeMounts:
             - name: cache-data
               mountPath: /data
@@ -118,4 +147,39 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+{{- if .Values.networkPolicy.enabled }}
+---
+{{- /*
+The cache server takes connections from the release's WordPress pods and from
+no other pod: on the Memcached protocol Dragonfly has no password, and on the
+Redis protocol nobody else has a reason to ask. Policies add up, so a client
+of your own gets in by a NetworkPolicy of its own that selects these pods.
+*/}}
+kind: NetworkPolicy
+apiVersion: {{ include "common.capabilities.networkPolicy.apiVersion" . }}
+metadata:
+  name: {{ include "common.names.fullname" . }}-cache
+  namespace: {{ include "common.names.namespace" . | quote }}
+  labels: {{- include "common.labels.standard" ( dict "customLabels" .Values.commonLabels "context" $ ) | nindent 4 }}
+  {{- if .Values.commonAnnotations }}
+  annotations: {{- include "common.tplvalues.render" ( dict "value" .Values.commonAnnotations "context" $ ) | nindent 4 }}
+  {{- end }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "common.names.name" . }}-cache
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - port: 6379
+        {{- if eq (include "wordpress.cacheType" .) "memcached" }}
+        - port: 11211
+        {{- end }}
+      {{- $podLabels := include "common.tplvalues.merge" ( dict "values" ( list .Values.podLabels .Values.commonLabels ) "context" . ) }}
+      from:
+        - podSelector:
+            matchLabels: {{- include "common.labels.matchLabels" ( dict "customLabels" $podLabels "context" $ ) | nindent 14 }}
+{{- end }}
 {{- end }}

@@ -29,19 +29,17 @@ other layers on purpose.
 
 ## Not covered
 
-The image starts as root by default, with a writable root filesystem and
-the container runtime's default capabilities. The pod and container security
-contexts are off by default; switched on, the container security context
-rules out privilege escalation and applies the runtime's default seccomp
-profile, and no more than that. A read-only root filesystem is not
-supported.
+No container runs as root or has a capability, and every pod of a release
+passes the `restricted` Pod Security Standard. The root filesystem of the
+WordPress container stays writable: its start writes the NGINX and PHP
+settings there, and a read-only root filesystem is not supported.
 
-The WordPress container can run without root and without capabilities
-instead, as a user of group 0. That is the stricter choice towards the node
-and the weaker one inside the container: PHP is then the user that writes
-the NGINX configuration, so code that runs in PHP can change the rules of
-this page until the container restarts. See
-[Configuration](/guide/configuration#running-without-root) for both.
+That the WordPress container runs without root is the stricter choice
+towards the node and the weaker one inside the container: PHP is the user
+that writes the NGINX configuration, so code that runs in PHP can change the
+rules of this page until the container restarts. As root the container keeps
+PHP apart from the server, and has root and its capabilities instead. See
+[Configuration](/guide/configuration#running-as-root) for both.
 
 ## Left to other layers
 

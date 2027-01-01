@@ -1,9 +1,10 @@
 # Try it locally
 
 The chart in a throwaway [k3d](https://k3d.io) cluster on one machine, with
-nothing outside it: WordPress on NGINX, the bundled MariaDB, the full-text
-search sidecar and the file-integrity watcher. It takes about two minutes,
-most of them for pulling the images (about 430 MB). Tested with k3d 5.9 and
+nothing outside it: WordPress on NGINX, the bundled MariaDB, the bundled
+cache server, the full-text search sidecar and the file-integrity watcher.
+It takes about two minutes, most of them for pulling the images (about
+480 MB). Tested with k3d 5.9 and
 k3s 1.37.
 
 > **A cluster to try the chart in.** The site's files and its database live
@@ -14,6 +15,7 @@ k3s 1.37.
 | --- | --- |
 | WordPress | NGINX and PHP-FPM in one container; installs itself on the first start, with a generated admin password |
 | MariaDB | the chart's bundled database, with generated passwords |
+| Cache server | Dragonfly, the chart's bundled cache, in a pod of its own; W3 Total Cache keeps the database, object and page cache of WordPress there |
 | Search sidecar | wordpress-idx, a container in the WordPress pod; indexes posts and pages and serves a search API under `/idx` |
 | File-integrity watcher | a pod of its own that mounts the site's volume read-only and scans it every two minutes |
 | Traefik | ships with k3s; routes `http://localhost:8080` to WordPress and `/idx` to the search sidecar |
@@ -48,26 +50,30 @@ helm install demo oci://ghcr.io/ioanalytica/charts/wordpress-nginx \
 ```
 
 Without `--version`, Helm installs the latest release. The values file holds
-what k3d needs and switches the two optional features on:
+what k3d needs and switches the optional features on:
 
 | Value | Why |
 | --- | --- |
 | `service.type: ClusterIP` | the chart's default is a LoadBalancer Service, and on k3s the ports it asks for belong to Traefik |
 | `ingress.*` | an Ingress of class `traefik` for the host `localhost` |
+| `memcached.enabled` | the bundled cache server |
+| `wordpressConfigureCache` | has the chart point W3 Total Cache at the cache server on every start |
+| `wordpressPreinstallPlugins` | installs and activates W3 Total Cache, which the chart configures but does not bring along; the list replaces the chart's default, so it names Two Factor again |
 | `idx.enabled` | the search sidecar |
 | `fim.enabled` | the file-integrity watcher |
 | `fim.allowedComponentRootFiles` | accepts `hello.php`, the Hello Dolly plugin that WordPress ships as a loose file in `wp-content/plugins/` |
 
-The file sets no password. The chart generates the WordPress and MariaDB
-passwords and keeps them in the release's Secret, and the command above
+The file sets no password. The chart generates the WordPress, MariaDB and
+cache passwords and keeps them in the release's Secret, and the command above
 generates the key that protects the search index's reindex endpoint. The
 volumes need no setting: the chart asks for `ReadWriteOnce`, which is what
 k3s's `local-path` storage offers.
 
-Wait until WordPress, the watcher and Traefik are ready:
+Wait until WordPress, the cache, the watcher and Traefik are ready:
 
 ```sh
 kubectl -n wordpress rollout status deployment/demo-wordpress-nginx --timeout=10m
+kubectl -n wordpress rollout status deployment/demo-wordpress-nginx-cache --timeout=10m
 kubectl -n wordpress rollout status deployment/demo-wordpress-nginx-fim --timeout=10m
 kubectl -n kube-system wait --for=create deployment/traefik --timeout=5m
 kubectl -n kube-system rollout status deployment/traefik --timeout=5m
@@ -96,9 +102,9 @@ password is in the release's Secret:
 kubectl -n wordpress get secret demo-wordpress-nginx -o jsonpath='{.data.wordpress-password}' | base64 -d; echo
 ```
 
-The chart has installed and activated two plugins: Two Factor, which lets
-each user add a second factor in their profile, and the search plugin of the
-sidecar:
+The chart has installed and activated three plugins: Two Factor, which lets
+each user add a second factor in their profile, W3 Total Cache, and the
+search plugin of the sidecar:
 
 ```sh
 kubectl -n wordpress exec deployment/demo-wordpress-nginx -c wordpress -- \
@@ -107,6 +113,7 @@ kubectl -n wordpress exec deployment/demo-wordpress-nginx -c wordpress -- \
 
 ```
 two-factor
+w3-total-cache
 wordpress-idx-search
 ```
 
@@ -228,6 +235,34 @@ kubectl -n wordpress exec deployment/demo-wordpress-nginx-fim -- \
 wp_fim_violations 0
 ```
 
+## 7. The cache
+
+W3 Total Cache keeps what it caches in the bundled cache server and not in
+files on the volume. The chart generated the server's password, started the
+server with it and handed it to the plugin; nothing else in the cluster has
+it. After a request to the site, the server holds the plugin's keys:
+
+```sh
+pw=$(kubectl -n wordpress get secret demo-wordpress-nginx -o jsonpath='{.data.cache-password}' | base64 -d)
+curl -s -o /dev/null http://localhost:8080/
+kubectl -n wordpress exec deployment/demo-wordpress-nginx-cache -- \
+  redis-cli --no-auth-warning -a "$pw" dbsize
+kubectl -n wordpress exec deployment/demo-wordpress-nginx-cache -- redis-cli ping
+```
+
+```
+196
+NOAUTH Authentication required.
+```
+
+The number of keys differs from run to run; over the Redis protocol the
+server answers nothing but the refusal without the password. Dragonfly speaks
+the Redis and the Memcached protocol on one set of keys: the plugin writes
+over the one the chart configures, `externalCache.type`, here Memcached, and
+`redis-cli` counts over the other. The Memcached protocol has no password,
+so a NetworkPolicy of the chart admits the WordPress pods to the server and
+no other pod.
+
 ## Clean up
 
 ```sh
@@ -245,7 +280,7 @@ and the pulled images included, and the `kubectl` context.
 | `curl` prints `404` right after the install | Traefik is up, but has not read the Ingress yet. Try again after a few seconds |
 | The WordPress pod stays at `1/2` ready for a minute | nothing is wrong: the search sidecar waits 30 seconds before it reads the database, and reports ready once its index is built |
 | The WordPress pod is not ready, and `kubectl -n wordpress logs deployment/demo-wordpress-nginx -c wordpress` says `Waiting for the database` | nothing is wrong: MariaDB initializes its data directory on the first start, and WordPress installs itself once it answers |
-| The WordPress pod's log has a warning about a plugin download | the pod installs the Two Factor plugin from wordpress.org on its first start and needs to reach it; without it the pod starts all the same |
+| The WordPress pod's log has a warning about a plugin download | the pod installs Two Factor and W3 Total Cache from wordpress.org on its first start and needs to reach it; without them the pod starts all the same, and caches nothing |
 
 ## From here to a real cluster
 
