@@ -649,6 +649,12 @@ web_cannot "the web user does not change the environment defaults"  ': >> /usr/l
 web_cannot "the web user does not signal the NGINX master"          'kill -HUP "$(cat /run/nginx.pid)"'
 web_cannot "the web user does not become root with su-exec"         'su-exec root true'
 
+# As root, NGINX still gets the user of its workers on the command line, and
+# the workers run as that user. Without root the start leaves the directive
+# out (below): NGINX would only say that it ignores it.
+check "as root, NGINX is told the user of its workers"      'tr "\\0" " " < "/proc/$(cat /run/nginx.pid)/cmdline" | grep -qF "user www-data www-data;"'
+check "as root, the NGINX workers run as www-data"          'for p in /proc/[0-9]*; do [ "$(cat "$p/comm" 2>/dev/null)" = nginx ] && grep -qE "^Uid:[[:space:]]+33[[:space:]]" "$p/status" && exit 0; done; exit 1'
+
 echo "=== The image starts and serves as a user of group 0 that is not root"
 # Root stays the default. A container may run as any UID with group 0
 # instead (shinsenter/php 7.0.0): the start then writes its settings and
@@ -683,6 +689,15 @@ if grep -qiE 'permission denied|not permitted|read-only file system|no such file
 else
     echo "ok:   the start without root reports nothing it could not do"
 fi
+# NGINX warns about a "user" directive it cannot follow. The start passes
+# none without root, so the log has no such line.
+if grep -qF 'makes sense only if the master process' <<<"$nonroot_log"; then
+    echo "FAIL: NGINX is told a user without root and warns about it:"
+    grep -F -m 3 'makes sense only if the master process' <<<"$nonroot_log" | sed 's/^/      /'
+    FAILURES=$((FAILURES + 1))
+else
+    echo "ok:   NGINX is told no user without root"
+fi
 nonroot_listeners="$(nexec "netstat -tuln | awk '\$1 ~ /^(tcp|udp)/ { n = split(\$4, a, \":\"); print \$1 \"/\" a[n] }' | sort -u | tr '\n' ' '")"
 if [ "$nonroot_listeners" = "tcp/2020 tcp/8080 " ]; then
     echo "ok:   the container listens on SERVER_HTTP_PORT and the health port only ($nonroot_listeners)"
@@ -690,7 +705,23 @@ else
     echo "FAIL: the container listens on '$nonroot_listeners', expected 'tcp/2020 tcp/8080 '"
     FAILURES=$((FAILURES + 1))
 fi
-ncheck "no process of the container runs as root"            '[ "$(id -u)" = 12345 ] && ! ps -o user | grep -qx root'
+# Read from /proc: ps lists the processes of the user who asks, so it would
+# not show one of another user. Each process is read by itself: one that ends
+# while the others are read is passed over, a status file that cannot be read
+# although its process is still there fails the check, and so does a scan
+# that read none.
+ncheck "every process of the container runs as its user"     '
+    [ "$(id -u)" = 12345 ] || exit 1
+    seen=0
+    for status in /proc/[0-9]*/status; do
+        if uids="$(grep -E "^Uid:" "$status" 2>/dev/null)"; then
+            seen=$((seen + 1))
+            printf "%s\n" "$uids" | grep -qE "^Uid:([[:space:]]+12345){4}$" || exit 1
+        elif [ -e "${status%/status}" ]; then
+            exit 1
+        fi
+    done
+    [ "$seen" -gt 0 ]'
 ncheck "WordPress is unpacked as the user of the container"  '[ "$(stat -c %u /var/www/html/wp-settings.php)" = 12345 ]'
 ncheck "wp-content is writable"                              'mkdir -p /var/www/html/wp-content/uploads && : > /var/www/html/wp-content/uploads/smoke.txt'
 ncheck "WP-CLI runs and has its cache directory"             'wp --version && [ -w /.wp-cli/cache ]'
