@@ -222,9 +222,10 @@ RUN sed -i -E \
  && ! grep -rlE -e '-----BEGIN [A-Z ]*PRIVATE KEY-----' /etc/ssl /etc/nginx
 
 # NGINX closes its connection to PHP-FPM after every request. The base image
-# sets fastcgi_keep_conn on in its PHP location (custom.d/01-common.conf,
-# since shinsenter/php 6.1.0) and pairs it with a keepalive cache in the
-# upstream block of its own nginx.conf, which this image replaces. Neither
+# set fastcgi_keep_conn on in its PHP location (custom.d/01-common.conf) from
+# shinsenter/php 6.1.0 on and has it off again since its builds of January
+# 2027. It still has a keepalive cache in the upstream block of its own
+# nginx.conf, which this image replaces. Neither
 # fits a pool of five on-demand workers behind a Unix socket: a PHP-FPM
 # worker that serves a kept connection waits on it for the next request
 # without any timeout, and NGINX holds the connection for a minute after the
@@ -239,49 +240,14 @@ RUN sed -i -E \
 # the directive wherever it stands on a line, also after another directive
 # or an opening brace. The stripped copy goes to a file first, so that a
 # failing sed fails the build instead of leaving grep nothing to object to.
+# The sed changes nothing while the base image has the setting off; it stays
+# for a base image that switches it on again.
 RUN sed -i -E 's/^([[:space:]]*fastcgi_keep_conn[[:space:]]+)on;/\1off;/' /etc/nginx/custom.d/01-common.conf \
  && grep -qE '^[[:space:]]*fastcgi_keep_conn[[:space:]]+off;' /etc/nginx/custom.d/01-common.conf \
  && find /etc/nginx -type f -exec sed -E 's/#.*//' {} + > /tmp/nginx-without-comments \
  && ! grep -E '(^|[[:space:];{])fastcgi_keep_conn[[:space:]]+on([[:space:];]|$)' /tmp/nginx-without-comments \
  && ! grep -E '(^|[[:space:];{])keepalive[[:space:]]+[0-9]' /tmp/nginx-without-comments \
  && rm /tmp/nginx-without-comments
-
-################################################################################
-# The base image starts NGINX with the user of its worker processes on the
-# command line, whoever the container runs as. Only root can change the
-# user, so a container that runs as another user had NGINX say at every
-# start that the directive is ignored. The start script now passes the
-# directive only as root, where it reads as before.
-# The greps guard the change: the build fails if the start script no longer
-# has the two places the sed expects, or still passes the directive
-# unconditionally.
-# hadolint ignore=DL3059,SC2016
-RUN sed -i \
-        -e 's~^exec wait-for ~user_directive=""\n[ "$(id -u)" = 0 ] \&\& user_directive="user $APP_USER $APP_GROUP;"\n&~' \
-        -e 's~nginx -g "daemon off;user $APP_USER $APP_GROUP;pid $NGINX_PID;"$~nginx -g "daemon off;${user_directive}pid $NGINX_PID;"~' \
-        /etc/s6-overlay/user-bundles.d/nginx/run \
- && grep -qxF '[ "$(id -u)" = 0 ] && user_directive="user $APP_USER $APP_GROUP;"' /etc/s6-overlay/user-bundles.d/nginx/run \
- && grep -qF 'nginx -g "daemon off;${user_directive}pid $NGINX_PID;"' /etc/s6-overlay/user-bundles.d/nginx/run \
- && [ "$(grep -c 'user \$APP_USER' /etc/s6-overlay/user-bundles.d/nginx/run)" = 1 ] \
- && [ "$(grep -c 'nginx -g' /etc/s6-overlay/user-bundles.d/nginx/run)" = 1 ] \
- && bash -n /etc/s6-overlay/user-bundles.d/nginx/run
-
-################################################################################
-# PHP-FPM has the same habit: the base image writes the pool's user and group
-# at every start, and PHP-FPM, which can set them only as root, says for both
-# pools that it ignores them. The script that writes the pool already leaves
-# the owner and group of the socket out without root; user and group join
-# them. As root the pool reads as before.
-# The greps guard the change: the build fails if the script no longer has
-# the one line the sed expects, or has it anywhere but under the condition
-# that the user is not root.
-# hadolint ignore=DL3059,SC2016
-RUN sed -i -E 's~^( *unset\(\$settings\[.listen\.owner.\], \$settings\[.listen\.group.\])\);$~\1, $settings["user"], $settings["group"]);~' /usr/local/utils/php-envvars \
- && grep -qF 'unset($settings['"'"'listen.owner'"'"'], $settings['"'"'listen.group'"'"'], $settings["user"], $settings["group"]);' /usr/local/utils/php-envvars \
- && [ "$(grep -c 'unset(\$settings\[' /usr/local/utils/php-envvars)" = 1 ] \
- && grep -A1 -F "if (trim((string) shell_exec('id -u')) !== '0') {" /usr/local/utils/php-envvars > /tmp/without-root \
- && grep -qF '$settings["user"], $settings["group"]);' /tmp/without-root \
- && rm /tmp/without-root
 
 ################################################################################
 # Any user of group 0 can run the image, root stays the default (shinsenter/php

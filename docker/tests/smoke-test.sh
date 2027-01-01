@@ -368,11 +368,11 @@ echo "=== NGINX keeps idle client connections longer than the proxy in front"
 check "the NGINX configuration has keepalive_timeout 120s" 'nginx -T >/tmp/smoke-nginx-T 2>/dev/null && [ "$(sed -E "s/#.*//" /tmp/smoke-nginx-T | grep -E "(^|[[:space:];{])keepalive_timeout[[:space:]]" | tr -s "[:space:]" " " | sed -E "s/^ | $//g")" = "keepalive_timeout 120s;" ]'
 
 echo "=== NGINX closes its connection to PHP-FPM after every request"
-# With fastcgi_keep_conn on, which the base image sets, a PHP-FPM worker
-# stays bound to the connection for a minute after the response, and five
-# requests exhaust the pool. The Dockerfile switches it off. The PHP request
-# goes to index.php, which the fixtures above replaced; the sockets of the
-# earlier requests are closed by now.
+# With fastcgi_keep_conn on, which the base image set until January 2027, a
+# PHP-FPM worker stays bound to the connection for a minute after the
+# response, and five requests exhaust the pool. The Dockerfile keeps it off.
+# The PHP request goes to index.php, which the fixtures above replaced; the
+# sockets of the earlier requests are closed by now.
 # The dump has to succeed first, as above. The negative grep reads the dump
 # with its comments stripped and matches the directives wherever they stand
 # on a line.
@@ -693,8 +693,8 @@ if grep -qiE 'permission denied|not permitted|read-only file system|no such file
 else
     echo "ok:   the start without root reports nothing it could not do"
 fi
-# NGINX warns about a "user" directive it cannot follow. The start passes
-# none without root, so the log has no such line.
+# NGINX warns about a "user" directive it cannot follow. The start of the
+# base image passes none without root, so the log has no such line.
 if grep -qF 'makes sense only if the master process' <<<"$nonroot_log"; then
     echo "FAIL: NGINX is told a user without root and warns about it:"
     grep -F -m 3 'makes sense only if the master process' <<<"$nonroot_log" | sed 's/^/      /'
