@@ -267,6 +267,23 @@ RUN sed -i \
  && bash -n /etc/s6-overlay/user-bundles.d/nginx/run
 
 ################################################################################
+# PHP-FPM has the same habit: the base image writes the pool's user and group
+# at every start, and PHP-FPM, which can set them only as root, says for both
+# pools that it ignores them. The script that writes the pool already leaves
+# the owner and group of the socket out without root; user and group join
+# them. As root the pool reads as before.
+# The greps guard the change: the build fails if the script no longer has
+# the one line the sed expects, or has it anywhere but under the condition
+# that the user is not root.
+# hadolint ignore=DL3059,SC2016
+RUN sed -i -E 's~^( *unset\(\$settings\[.listen\.owner.\], \$settings\[.listen\.group.\])\);$~\1, $settings["user"], $settings["group"]);~' /usr/local/utils/php-envvars \
+ && grep -qF 'unset($settings['"'"'listen.owner'"'"'], $settings['"'"'listen.group'"'"'], $settings["user"], $settings["group"]);' /usr/local/utils/php-envvars \
+ && [ "$(grep -c 'unset(\$settings\[' /usr/local/utils/php-envvars)" = 1 ] \
+ && grep -A1 -F "if (trim((string) shell_exec('id -u')) !== '0') {" /usr/local/utils/php-envvars > /tmp/without-root \
+ && grep -qF '$settings["user"], $settings["group"]);' /tmp/without-root \
+ && rm /tmp/without-root
+
+################################################################################
 # Any user of group 0 can run the image, root stays the default (shinsenter/php
 # 7.0.0, "Run as non-root"). Such a container writes the NGINX and PHP
 # settings of its start and unpacks WordPress as its own user, so these paths

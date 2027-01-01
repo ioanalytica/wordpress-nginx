@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-* **A container that runs without root starts without NGINX's warning about the `user` directive.** The start of the image passed NGINX the user of its worker processes whoever the container ran as. Only root can set that user, so NGINX said at every start that it ignores the directive. The start now passes it only as root, where nothing changes.
+* **A container that runs without root starts without the notes of NGINX and PHP-FPM about a user they cannot set.** The start of the image passed NGINX the user of its worker processes and wrote the user and group of the PHP-FPM pool, whoever the container ran as. Only root can set them, so NGINX warned at every start that it ignores the directive, and PHP-FPM said the same of both settings for each of its two pools. The start now sets them only as root, where nothing changes.
 
 ## 7.2.7
 

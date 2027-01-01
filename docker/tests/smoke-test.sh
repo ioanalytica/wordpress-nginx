@@ -654,6 +654,10 @@ web_cannot "the web user does not become root with su-exec"         'su-exec roo
 # out (below): NGINX would only say that it ignores it.
 check "as root, NGINX is told the user of its workers"      'tr "\\0" " " < "/proc/$(cat /run/nginx.pid)/cmdline" | grep -qF "user www-data www-data;"'
 check "as root, the NGINX workers run as www-data"          'for p in /proc/[0-9]*; do [ "$(cat "$p/comm" 2>/dev/null)" = nginx ] && grep -qE "^Uid:[[:space:]]+33[[:space:]]" "$p/status" && exit 0; done; exit 1'
+# The same for PHP-FPM: as root its pool names the user and group of the
+# workers, and they run as that user.
+check "as root, the PHP-FPM pool names user and group"      'f="$(php-envvars fpm_conf)" && grep -qx "user = www-data" "$f" && grep -qx "group = www-data" "$f"'
+check "as root, the PHP-FPM workers run as www-data"        'curl -s -o /dev/null http://localhost/index.php; for p in /proc/[0-9]*; do [ "$(cat "$p/comm" 2>/dev/null)" = php-fpm ] && grep -qE "^Uid:[[:space:]]+33[[:space:]]" "$p/status" && exit 0; done; exit 1'
 
 echo "=== The image starts and serves as a user of group 0 that is not root"
 # Root stays the default. A container may run as any UID with group 0
@@ -697,6 +701,15 @@ if grep -qF 'makes sense only if the master process' <<<"$nonroot_log"; then
     FAILURES=$((FAILURES + 1))
 else
     echo "ok:   NGINX is told no user without root"
+fi
+# PHP-FPM says the same of the user and group of its pools. The start writes
+# neither without root.
+if grep -qF 'is ignored when FPM is not running as root' <<<"$nonroot_log"; then
+    echo "FAIL: PHP-FPM is told a user or group without root and says it ignores them:"
+    grep -F -m 4 'is ignored when FPM is not running as root' <<<"$nonroot_log" | sed 's/^/      /'
+    FAILURES=$((FAILURES + 1))
+else
+    echo "ok:   PHP-FPM is told no user and no group without root"
 fi
 nonroot_listeners="$(nexec "netstat -tuln | awk '\$1 ~ /^(tcp|udp)/ { n = split(\$4, a, \":\"); print \$1 \"/\" a[n] }' | sort -u | tr '\n' ' '")"
 if [ "$nonroot_listeners" = "tcp/2020 tcp/8080 " ]; then
