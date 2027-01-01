@@ -706,8 +706,22 @@ else
     FAILURES=$((FAILURES + 1))
 fi
 # Read from /proc: ps lists the processes of the user who asks, so it would
-# not show one of another user.
-ncheck "every process of the container runs as its user"     '[ "$(id -u)" = 12345 ] && grep -hE "^Uid:" /proc/[0-9]*/status > /tmp/smoke-uids && ! grep -vqE "^Uid:([[:space:]]+12345){4}$" /tmp/smoke-uids'
+# not show one of another user. Each process is read by itself: one that ends
+# while the others are read is passed over, a status file that cannot be read
+# although its process is still there fails the check, and so does a scan
+# that read none.
+ncheck "every process of the container runs as its user"     '
+    [ "$(id -u)" = 12345 ] || exit 1
+    seen=0
+    for status in /proc/[0-9]*/status; do
+        if uids="$(grep -E "^Uid:" "$status" 2>/dev/null)"; then
+            seen=$((seen + 1))
+            printf "%s\n" "$uids" | grep -qE "^Uid:([[:space:]]+12345){4}$" || exit 1
+        elif [ -e "${status%/status}" ]; then
+            exit 1
+        fi
+    done
+    [ "$seen" -gt 0 ]'
 ncheck "WordPress is unpacked as the user of the container"  '[ "$(stat -c %u /var/www/html/wp-settings.php)" = 12345 ]'
 ncheck "wp-content is writable"                              'mkdir -p /var/www/html/wp-content/uploads && : > /var/www/html/wp-content/uploads/smoke.txt'
 ncheck "WP-CLI runs and has its cache directory"             'wp --version && [ -w /.wp-cli/cache ]'
